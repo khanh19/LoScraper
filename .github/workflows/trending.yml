@@ -115,6 +115,7 @@ jobs:
           SCHEDULE_DATABASE_TARGET: ${{ vars.TRENDING_SCHEDULE_TARGET_SHA256 }}
           EVENT_NAME: ${{ github.event_name }}
           MODE: ${{ needs.policy.outputs.mode }}
+          PRIVATE_REPOSITORY: ${{ github.event.repository.private }}
           INPUT_CITY: ${{ inputs.city }}
           INPUT_PILOT: ${{ inputs.pilot }}
         run: |
@@ -159,6 +160,9 @@ jobs:
             exit 1
           fi
           collection_status=0
+          review_status=0
+          report_dir="$RUNNER_TEMP/discovery-review-input"
+          mkdir -p "$report_dir"
           if [ "$MODE" = "refresh" ]; then
             if [ "$INPUT_PILOT" = "true" ]; then
               echo "Existing-item checks require pilot=false" >&2
@@ -166,25 +170,40 @@ jobs:
             fi
             args=(--browser --write-db --refresh-existing)
             if [ -n "$INPUT_CITY" ] && [ "$INPUT_CITY" != "all" ]; then args+=(--city "$INPUT_CITY"); fi
-            python -m trending "${args[@]}" || collection_status=$?
+            python -m trending "${args[@]}" --out "$report_dir/$MODE.json" || collection_status=$?
           else
             # Full updates also recheck existing entries, so verification runs daily.
             refresh_status=0
             if [ "$INPUT_PILOT" != "true" ]; then
               refresh_args=(--browser --write-db --refresh-existing)
               if [ -n "$INPUT_CITY" ] && [ "$INPUT_CITY" != "all" ]; then refresh_args+=(--city "$INPUT_CITY"); fi
-              python -m trending "${refresh_args[@]}" || refresh_status=$?
+              python -m trending "${refresh_args[@]}" --out "$report_dir/refresh.json" || refresh_status=$?
             fi
             args=(--browser --supplemental --limit 20)
             if [ -n "$INPUT_CITY" ] && [ "$INPUT_CITY" != "all" ]; then args+=(--city "$INPUT_CITY"); fi
             if [ "$INPUT_PILOT" = "true" ]; then args+=(--pilot); else args+=(--write-db); fi
-            python -m trending "${args[@]}" || collection_status=$?
+            python -m trending "${args[@]}" --out "$report_dir/$MODE.json" || collection_status=$?
             if [ "$collection_status" -eq 0 ]; then collection_status="$refresh_status"; fi
           fi
           coverage_status=0
           if [ "$INPUT_PILOT" != "true" ]; then
             python -m trending.coverage >> "$GITHUB_STEP_SUMMARY" || coverage_status=$?
           fi
+          review_args=()
+          if [ "$PRIVATE_REPOSITORY" = "true" ]; then
+            review_args+=(--html "$RUNNER_TEMP/discovery-review/index.html")
+            if [ -n "${DATABASE_URL:-}" ]; then review_args+=(--database); fi
+          fi
+          python -m trending.review "$report_dir"/*.json "${review_args[@]}" >> "$GITHUB_STEP_SUMMARY" || review_status=$?
           if [ "$collection_status" -ne 0 ]; then exit "$collection_status"; fi
-          exit "$coverage_status"
-      # No raw scrape artifacts or media uploads; receipts live in Postgres.
+          if [ "$coverage_status" -ne 0 ]; then exit "$coverage_status"; fi
+          exit "$review_status"
+      # Item-level evidence is shared only in private repositories.
+      - name: Share private discovery review
+        if: ${{ always() && github.event.repository.private }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: discovery-review
+          path: ${{ runner.temp }}/discovery-review/index.html
+          if-no-files-found: ignore
+          retention-days: 14

@@ -99,13 +99,17 @@ def run(args):
             city = getattr(c,'city_slug',None)
             if args.city and city and city != args.city:
                 return
+            def record_rejection(reasons, *, failed=False):
+                sample = {key: getattr(c, key, None) for key in
+                          ('source_url', 'title', 'city_slug', 'published_at', 'verified_at', 'venue_name', 'kind')}
+                report['rejected'].append({'source': slug, 'reasons': reasons, 'sample': sample,
+                                           'failed': failed})
+
             try:
                 invalid = c.validate(now)
                 if invalid:
                     progress.count('rejected',city,invalid,kind=c.kind)
-                    report['rejected'].append({'source':slug,'reasons':invalid,
-                        'sample': {k:c.payload().get(k) for k in
-                            ('source_url','title','city_slug','published_at','verified_at','venue_name','kind')}})
+                    record_rejection(invalid)
                     if store and args.write_db and 'event_identity_conflict' not in invalid:
                         if c.status == 'cancelled':
                             ok,_ = progress.call('cancel',slug,c.source_url,now,c.entry_key,
@@ -123,15 +127,19 @@ def run(args):
                     ok,result = progress.call('upsert',c,now)
                     if result in {'identity_conflict','stale_roundup_evidence','stale_observation'}:
                         progress.count('rejected',city,[result])
+                        record_rejection([result])
                         return
                     if not ok:
                         progress.count('failed',city,['candidate_write_failed'])
+                        record_rejection(['candidate_write_failed'], failed=True)
                         return
+                    payload['item_id'] = str(result)
                 progress.count('accepted',city,kind=c.kind)
                 primaries.append(c)
                 report['accepted'].append(payload)
             except Exception as exc:
                 progress.count('failed',city,[type(exc).__name__])
+                record_rejection([type(exc).__name__], failed=True)
 
         for slug in selected:
             config = configs[slug]

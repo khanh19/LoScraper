@@ -149,11 +149,13 @@ class ScheduleTests(unittest.TestCase):
                     env = dict(os.environ, EVENT_NAME='workflow_dispatch', MODE=mode,
                                INPUT_PILOT='false', INPUT_CITY='all', STAGING_DATABASE_URL='stage',
                                SCHEDULE_DATABASE_URL='scheduled', SCHEDULE_DATABASE_TARGET='pin',
-                               SCHEDULE_DATABASE_ROOT_CA='', GITHUB_STEP_SUMMARY=str(Path(folder) / mode))
+                               SCHEDULE_DATABASE_ROOT_CA='', RUNNER_TEMP=folder,
+                               GITHUB_STEP_SUMMARY=str(Path(folder) / mode))
                     result = subprocess.run(['bash', '-s'], input=recorder + script, env=env,
                                             capture_output=True, text=True)
                     self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertEqual(result.stdout.splitlines()[1:], ['scheduled pin ' + cmd for cmd in expected])
+                    self.assertEqual(result.stdout.splitlines()[1:], ['scheduled pin ' + cmd + ' --out ' + str(Path(folder) / 'discovery-review-input' / name)
+                                      for cmd, name in zip(expected, ['refresh.json', 'full.json'])])
 
     def test_existing_checks_skip_listings_and_followup_discovery(self):
         config={'seeds':['https://example.com/list'],'hosts':['example.com']}
