@@ -21,3 +21,7 @@ python -m trending.review path/to/run.json --html /tmp/discovery-review/index.ht
 ```
 
 For a combined evidence snapshot, use the intended database's existing connection configuration and add `--database`. The report reads the same eligibility evaluator as the feed in a read-only transaction. It includes titles, source links, reason codes, and verification times. Raw provider payloads and media are excluded.
+
+## Social post snapshot
+
+The [November 21 link export](evidence/quality-review-20261121/all-social-links.json) contains 115 original post URLs (68 Instagram and 47 TikTok) from historical collection and review. The city is a review hint and can be null. Open the original post to verify the caption and location. Inclusion in this snapshot does not establish current feed eligibility. The public export contains only platform, source URL, and city hint.
