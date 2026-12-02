@@ -231,6 +231,23 @@ class WeeklyCoverage(unittest.TestCase):
         self.assertIn('unresolved_individual_sessions', broken.validate(NOW))
         self.assertEqual(broken.occurrences, [])
 
+        for slot in slots:
+            slot['isAvailFS'] = False
+        archived_catalogue = page({'items': [programme]}, catalogue)
+        archived_client = Mock()
+        archived_client.get.side_effect = [
+            FetchError('http_404'), archived_catalogue,
+        ]
+        after_show = NOW + timedelta(days=14)
+        rows, failures = collect_source(
+            'hoguomopera', adapter.config, archived_client, after_show,
+            extra_urls=[legacy], existing_only=True,
+        )
+        self.assertEqual(failures, [])
+        archived, = rows
+        self.assertIn('no_upcoming_occurrence', archived.validate(after_show))
+        self.assertEqual(archived_client.get.call_count, 2)
+
     def test_opera_holds_gala_when_verified_bookings_omit_an_announced_night(self):
         config = load_sources()['hoguomopera']
         adapter = HoGuomOpera('hoguomopera', config)
