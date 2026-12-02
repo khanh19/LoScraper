@@ -888,18 +888,12 @@ class HoGuomOpera(Adapter):
             if not re.fullmatch(self.link_pattern, path):
                 continue
             article_id = int(program.rsplit('-', 1)[1])
-            slots = row.get('showSches')
-            if row.get('articleId') != article_id or not isinstance(slots, list) or not slots:
-                continue
-            if not all(isinstance(slot, dict) and slot.get('articleId') == article_id
-                       and slot.get('isAvailFS') is False
-                       and isinstance(slot.get('startTime'), str) and isinstance(slot.get('endTime'), str)
-                       for slot in slots):
+            if row.get('articleId') != article_id:
                 continue
             visible = self._visible_slots(soup, path, title)
-            clocks = {(slot['startTime'], slot['endTime']) for slot in slots}
-            if len(clocks) == len(slots) and clocks == visible.keys() and all(
-                    parse_time(session.ends_at) <= now for session in visible.values()):
+            if self._is_archived_timetable(
+                slots=row.get('showSches'), visible=visible, article_id=article_id, now=now,
+            ):
                 archived.add(path)
         links = list(self.links(soup, url))
         if not links:
@@ -973,6 +967,13 @@ class HoGuomOpera(Adapter):
             candidate.reasons.append('unresolved_individual_sessions')
             return candidate
         article_id = row['articleId']
+        # Archived programmes may remain in the catalogue after their booking
+        # pages disappear. The agreeing timetables already establish expiry.
+        if self._is_archived_timetable(
+            slots=slots, visible=visible, article_id=article_id, now=now,
+        ):
+            candidate.occurrences = list(visible.values())
+            return candidate
         confirmed = {}
         for slot in slots:
             if not isinstance(slot, dict) or type(slot.get('showId')) is not int or slot.get('articleId') != article_id:
@@ -1006,6 +1007,36 @@ class HoGuomOpera(Adapter):
             return candidate
         candidate.occurrences = sorted(visible.values(), key=lambda session: session.starts_at)
         return candidate
+
+    @staticmethod
+    def _is_archived_timetable(
+        *,
+        slots: object,
+        visible: dict[tuple[str, str], Occurrence],
+        article_id: int,
+        now: datetime,
+    ) -> bool:
+        """Prove expiry from the catalogue before visiting a booking endpoint."""
+        if not isinstance(slots, list) or not slots:
+            return False
+        if not all(
+            isinstance(slot, dict)
+            and slot.get('articleId') == article_id
+            and slot.get('isAvailFS') is False
+            and isinstance(slot.get('startTime'), str)
+            and isinstance(slot.get('endTime'), str)
+            for slot in slots
+        ):
+            return False
+        clocks = {(slot['startTime'], slot['endTime']) for slot in slots}
+        return (
+            len(clocks) == len(slots)
+            and clocks == visible.keys()
+            and all(
+                (end := parse_time(session.ends_at)) is not None and end <= now
+                for session in visible.values()
+            )
+        )
 
     @staticmethod
     def _announced_days(text):
