@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import os
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from argparse import Namespace
 import io
 from contextlib import redirect_stdout
@@ -94,6 +94,31 @@ class DatesAndValidation(unittest.TestCase):
 class Parsers(unittest.TestCase):
     def parse(self,slug,html):
         return CLASSES[slug](slug,load_sources()[slug]).parse(BeautifulSoup(html,'html.parser'),f'https://{load_sources()[slug]["hosts"][0]}/test',NOW)
+
+    def test_grapevine_requires_specific_cancellation_evidence(self) -> None:
+        adapter = CLASSES["hanoigrapevine"]("hanoigrapevine", load_sources()["hanoigrapevine"])
+        cases = [
+            ("Sold out", "hanoigrapevine.com", "CAMA Festival 7 CANCELLED"),
+            ("Postponed", "hanoigrapevine.com", "CAMA Festival 7 CANCELLED"),
+            ("CANCELLED!", "example.org", "CAMA Festival 7 CANCELLED"),
+            ("CANCELLED!", "hanoigrapevine.com", "CAMA Festival 7 opening show CANCELLED"),
+        ]
+        for status, host, headline in cases:
+            with self.subTest(status=status, host=host, headline=headline):
+                event = Candidate("hanoigrapevine", "Hanoi Grapevine",
+                                  "https://hanoigrapevine.com/festival", "CAMA Festival 7", "event")
+                listing = BeautifulSoup(
+                    f'<div class="td-post-text-content"><h4><del>Oct 12</del></h4>'
+                    f'<h4>{status} More info <a href="https://{host}/notice">here</a>.</h4></div>',
+                    "html.parser",
+                )
+                with patch.object(adapter, "fetch", return_value=BeautifulSoup(
+                    f"<h1>{headline}</h1>", "html.parser"
+                )) as fetch:
+                    result = adapter.enrich(event, listing, Mock(), NOW)
+                self.assertEqual(result.status, "active")
+                self.assertIsNone(result.cancellation_notice_url)
+                self.assertEqual(fetch.called, status == "CANCELLED!" and host == "hanoigrapevine.com")
 
     def test_grapevine_scoped_venue(self):
         c=self.parse('hanoigrapevine','''<h1>Triển lãm Mây</h1><time datetime="2026-11-06T15:00:00Z"></time>

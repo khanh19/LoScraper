@@ -229,18 +229,23 @@ class Store:
                     [session.precision for session in c.occurrences]))
         return str(item_id)
 
-    def cancel(self, source_slug, url, now, entry_key="", *, confirmed=False, kind=None, city=None):
+    def cancel(
+        self, source_slug: str, url: str, now: datetime, entry_key: str = "", *,
+        confirmed: bool = False, kind: str | None = None, city: str | None = None,
+        notice_url: str | None = None,
+    ) -> bool:
         with self.db.transaction():
             self.db.execute("SELECT pg_advisory_xact_lock(hashtextextended('lo-discovery-import',0))")
             result = self.db.execute("""UPDATE discovery_observations o SET status='cancelled',verified_at=%s,
-                facts=o.facts || jsonb_build_object('publisher_confirmed_cancellation',
-                    %s::boolean AND i.kind='event' AND s.platform='web')
+                facts=(o.facts - 'cancellation_notice_url') || jsonb_strip_nulls(jsonb_build_object(
+                    'cancellation_notice_url', %s::text, 'publisher_confirmed_cancellation',
+                    %s::boolean AND i.kind='event' AND s.platform='web'))
                 FROM discovery_items i, discovery_sources s
                 WHERE o.item_id=i.id AND o.source_slug=s.slug AND s.enabled
                   AND o.source_slug=%s AND o.source_url=%s AND o.entry_key=%s
                   AND (%s::text IS NULL OR i.kind=%s) AND (%s::text IS NULL OR i.city_slug=%s)
                   AND o.verified_at<=%s AND (o.schedule_held_at IS NULL OR o.schedule_held_at<=%s)""",
-                (now,confirmed,source_slug,url,entry_key,kind,kind,city,city,now,now))
+                (now,notice_url if confirmed else None,confirmed,source_slug,url,entry_key,kind,kind,city,city,now,now))
             return result.rowcount == 1
 
     def hold_schedule(self, c: Candidate, now: datetime):
