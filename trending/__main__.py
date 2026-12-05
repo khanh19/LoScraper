@@ -110,7 +110,7 @@ def run(args):
                         if c.status == 'cancelled':
                             ok,_ = progress.call('cancel',slug,c.source_url,now,c.entry_key,
                                                  confirmed=PUBLISHER_CONFIRMED_CANCELLATION in invalid,
-                                                 kind=c.kind, city=city)
+                                                 kind=c.kind, city=city, notice_url=c.cancellation_notice_url)
                             if not ok:
                                 progress.count('failed',city,['cancellation_write_failed'])
                         elif CONFIRMED_SCHEDULE_CONFLICT in invalid:
