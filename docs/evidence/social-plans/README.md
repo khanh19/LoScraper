@@ -38,15 +38,27 @@ The transaction reuses known place IDs and checks all 12 positions against Encor
 
 #### Hosted TestFlight QA
 
-The rollout target is Encore **inbox-qa** and its isolated Supabase project **lo-inbox-staging**. The December 6 read-only preflight found all three city rows and all three route slugs available. The QA database still needed the Top 10 ranking and evidence relations, editorial approval table and view, and the group-size column. It had no Supabase CLI migration ledger. Compare the installed objects with the reviewed migrations on backend #103 before applying individual missing migrations. A bulk migration push would replay unrelated history. Confirm the actual Encore reader can query the new views. **Photo blocker:** Encore's `CheckGoogleAccess` blocks every Google request in `inbox-qa`, including requests with a valid API key. All 12 stops in this edition use Google branch photos. Before publication, either review licensed branch-specific substitutes and adapt the edition and details response for them, or review a bounded photo pilot for these branches. A local Google-enabled rehearsal cannot satisfy this hosted check.
+The rollout target is Encore **inbox-qa** and its isolated Supabase project **lo-inbox-staging**. The December 6 read-only preflight found all three city rows and all three route slugs available. The QA database still needed the Top 10 ranking and evidence relations, editorial approval table and view, and the group-size column. It had no Supabase CLI migration ledger. Compare the installed objects with the reviewed migrations on backend #103 before applying individual missing migrations. A bulk migration push would replay unrelated history. Confirm the actual Encore reader can query the new views.
+
+Hosted QA uses licensed branch photos exclusively. Keep Google requests disabled. The reviewed register is [licensed-photos-2026-12-06.json](licensed-photos-2026-12-06.json). Each entry supplies the exact branch, photographer credit, original publication, reuse license and direct image. Retain the link to the original with the displayed credit.
+
+| City | Licensed photos ready | Branch photos still needed |
+| --- | --- | --- |
+| Hà Nội | Xôi Yến | Hồng trà Thanh Hoa, Phở xào Bà Thanh Béo, Bánh cuốn 27 Hàng Điếu |
+| TP.HCM | Bánh Mì Huỳnh Hoa | Bánh Mì Bà Cụ, Bánh Mì Hòa Mã, Phúc Hải Quán |
+| Đà Nẵng | — | Bún Chả Cá Bà Lữ, Cà Phê Long, Kem Bơ Cô Vân, Bánh Tráng Kẹp A Ri |
+
+For the ten outstanding stops, accept team-owned originals with documented reuse permission or openly licensed branch photos. Confirm the branch from the original caption, signage or coordinates. A street, market or generic food photo alone is insufficient. The publisher requires all 12 credited photos before any shared write. Rehearse the same check locally by setting `-v require_licensed=true` with the same photo register.
 
 After Khanh approves the backend and rollout, deploy the reviewed SHA to **inbox-qa**. From this directory, connect using the QA publisher's private libpq service with verified TLS. Rehearse the complete transaction once before committing it.
 
 ```sh
 psql -X 'service=lo_inbox_qa_publisher sslmode=verify-full' \
+  -v licenses="$(jq -c . licensed-photos-2026-12-06.json)" \
   -v manifest="$(jq -c . reviewed-2026-12-06.json)" -f publish-inbox-qa.sql
 
 psql -X 'service=lo_inbox_qa_publisher sslmode=verify-full' \
+  -v licenses="$(jq -c . licensed-photos-2026-12-06.json)" \
   -v manifest="$(jq -c . reviewed-2026-12-06.json)" -v publish=true -f publish-inbox-qa.sql
 ```
 

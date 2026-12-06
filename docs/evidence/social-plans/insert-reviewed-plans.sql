@@ -14,6 +14,39 @@ SELECT route.city_id, route.slug, route.checked_at, position,
        item->>'note_vi' AS note, item->>'activity_type' AS activity_type
 FROM routes route CROSS JOIN LATERAL jsonb_array_elements(route.stops) WITH ORDINALITY AS stop(item, position);
 
+\if :{?licenses}
+\else
+  \set licenses '{}'
+\endif
+CREATE TEMP TABLE reviewed_photos ON COMMIT DROP AS
+SELECT key AS google_id, value->>'image_url' AS image_url,
+       value->>'credit' AS credit, value->>'source_url' AS source_url,
+       value->>'license_url' AS license_url, value->>'branch_evidence' AS branch_evidence
+FROM jsonb_each(:'licenses'::jsonb);
+
+-- Only exact, attributable photos from the reviewed edition can reach hosted QA.
+ALTER TABLE reviewed_photos ADD CHECK (
+    image_url IS NOT NULL AND image_url ~ '^https://[^/[:space:]]+/'
+    AND lower(split_part(image_url, '/', 3)) !~ '(^|[.])(googleapis[.]com|googleusercontent[.]com|ggpht[.]com|google[.]com)(:|$)'
+    AND source_url IS NOT NULL AND source_url ~ '^https://[^/[:space:]]+/'
+    AND license_url IS NOT NULL AND license_url ~ '^https://[^/[:space:]]+/'
+    AND nullif(btrim(credit), '') IS NOT NULL
+    AND nullif(btrim(branch_evidence), '') IS NOT NULL
+);
+\if :require_licensed
+DO $photo_check$
+DECLARE
+    missing text;
+BEGIN
+    SELECT string_agg(s.name, ', ' ORDER BY s.slug, s.position) INTO missing
+    FROM stops s LEFT JOIN reviewed_photos r USING (google_id)
+    WHERE r.google_id IS NULL;
+    IF missing IS NOT NULL THEN
+        RAISE EXCEPTION 'Missing reviewed branch photos: %', missing;
+    END IF;
+END $photo_check$;
+\endif
+
 DO $$
 BEGIN
     IF (SELECT count(DISTINCT city_id) FROM routes) <> 3 OR (SELECT count(*) FROM routes) <> 3
@@ -37,9 +70,14 @@ INSERT INTO public.places (city_id, google_place_id, source, name, address, venu
 SELECT city_id, google_id, 'curated', name, address, activity_type FROM stops
 ON CONFLICT (google_place_id) DO NOTHING;
 
-INSERT INTO public.top_area_venue_evidence (place_id, source_url, source_label, photo_provider, checked_at)
-SELECT p.id, s.maps_url, 'Google Maps', 'google_maps', s.checked_at
+INSERT INTO public.top_area_venue_evidence (
+    place_id, source_url, source_label, photo_provider, photo_url, photo_credit, photo_source_url, checked_at
+)
+SELECT p.id, s.maps_url, 'Google Maps',
+       CASE WHEN r.google_id IS NULL THEN 'google_maps' ELSE 'licensed' END,
+       r.image_url, r.credit, r.source_url, s.checked_at
 FROM stops s JOIN public.places p ON p.google_place_id = s.google_id AND p.city_id = s.city_id
+LEFT JOIN reviewed_photos r ON r.google_id = s.google_id
 ON CONFLICT (place_id) DO NOTHING;
 
 INSERT INTO public.place_lists (city_id, slug, title, subtitle, area, list_type, visibility, category, posted_at)
@@ -61,7 +99,10 @@ BEGIN
         EXCEPT
         SELECT v.slug, v.stop_order, v.google_place_id
         FROM public.discovery_editorial_venues v JOIN routes USING (slug)
-        WHERE v.photo_provider = 'google_maps'
+        LEFT JOIN reviewed_photos r ON r.google_id = v.google_place_id
+        WHERE (r.google_id IS NULL AND v.photo_provider = 'google_maps')
+           OR (v.photo_provider = 'licensed' AND v.photo_url = r.image_url
+               AND v.photo_credit = r.credit AND v.photo_source_url = r.source_url)
     ) THEN
         RAISE EXCEPTION 'At least one stop failed the public editorial view';
     END IF;

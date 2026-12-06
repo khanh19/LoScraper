@@ -10,5 +10,9 @@ BEGIN
     END IF;
 END $$;
 
+\if :{?require_licensed}
+\else
+  \set require_licensed false
+\endif
 \ir insert-reviewed-plans.sql
 COMMIT;

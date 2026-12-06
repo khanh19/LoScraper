@@ -16,6 +16,7 @@ SELECT current_database() = 'postgres'
     DO $$ BEGIN RAISE EXCEPTION 'Expected the lo-inbox-staging project connection'; END $$;
 \endif
 
+\set require_licensed true
 \ir insert-reviewed-plans.sql
 \if :{?publish}
 \else
