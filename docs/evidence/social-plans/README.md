@@ -9,3 +9,29 @@ Before publication, resolve every stop to a current city and branch, verify hour
 ### Photo check on December 6
 
 Compared all 37 named stops with 408 active public place records from the three cities in Lo_DB_DEV. Exact or partial normalized names surfaced four leads. Each of those four hosted photo endpoints returned a decodable JPEG. Bánh Mì Hòa Mã showed the corresponding name and street number. Other photo notes are recorded on the individual stops. The remaining stops need further alias, address or new-place verification. Photo binaries stay with the provider.
+
+### Three four-stop routes prepared for review
+
+`reviewed-2026-12-06.json` links each stop to its creator evidence and the exact Maps listing. Suggested visit times are local to Vietnam. The addresses preserve the branch identified by the creator. These are Lô editorial routes, and the suggested order can differ from the video.
+
+| City | Route | When to use it |
+| --- | --- | --- |
+| Hà Nội | Xôi Yến → Hồng trà Thanh Hoa → Phở xào Bà Thanh Béo → Bánh cuốn 27 Hàng Điếu | An evening walk starting at 17:00. The hot phở stop comes after its 17:30 opening. |
+| TP.HCM | Bánh Mì Bà Cụ → Bánh Mì Hòa Mã → Phúc Hải → Bánh Mì Huỳnh Hoa | Start at 07:00, Monday–Saturday. Bà Cụ closes on Sundays. Allow about 38 minutes for the first walk. |
+| Đà Nẵng | Bún Chả Cá Bà Lữ → Cà Phê Long → Kem Bơ Cô Vân → Bánh Tráng Kẹp A Ri | Start at 10:30. Allow time to ride across the river. The last stop opens at 14:00. |
+
+On December 6 each listing was operational, had a photo, and its regular hours covered a 25-minute visit on every recommended day. Sampled photos came from the exact branch listing. The Hanoi shortlist dropped a fruit-drink venue whose first photo showed a ceramics shop. Xôi Yến also confirms the branch on its [contact page](https://xoiyen.vn/lien-he/). Recheck opening hours for holidays.
+
+The leg estimates use OpenStreetMap routes through OSRM. Hà Nội and TP.HCM use pedestrian routes. Đà Nẵng uses driving routes. These estimates exclude traffic, parking and queues. The suggested stop times leave additional time between visits. Source timestamps and caption positions identify the evidence rather than the time of day to visit.
+
+#### Replay against a disposable database
+
+The rehearsal assumes the Encore schema includes editorial lists and venue evidence. Run from this directory with a local TCP connection to a disposable database named with the `lo_setup_check_` prefix.
+
+```sh
+psql -X "$LOCAL_DATABASE_URL" \
+  -v manifest="$(jq -c . reviewed-2026-12-06.json)" \
+  -f rehearse-plans.sql
+```
+
+The transaction reuses known place IDs and checks all 12 positions against Encore's editorial view. A second run fails before writing because those plan slugs already exist. For a clean rerun, use a fresh disposable database. Publication on the shared database is a separate reviewed operation.
