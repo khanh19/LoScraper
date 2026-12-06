@@ -104,7 +104,12 @@
     "stops": [
       {
         "venue": "Cơm tấm Hồng Calmette",
-        "reference": "caption 1"
+        "reference": "caption 1",
+        "photo_review": {
+          "catalog_place_id": "9149277e-473f-48be-8c74-4099f474344c",
+          "checked_on": "2026-12-06",
+          "note": "Storefront sign reads Hồng Calmette. Two catalog entries share the same address. Confirm the branch shown in the creator video."
+        }
       },
       {
         "venue": "Gyukatsu Yosakura",
@@ -162,12 +167,22 @@
       {
         "venue": "Bánh Mì Hòa Mã",
         "address_as_reported": "53 Cao Thắng",
-        "reference": "05:08"
+        "reference": "05:08",
+        "photo_review": {
+          "catalog_place_id": "cfb6829e-02f9-4757-9ab9-a163646d42a0",
+          "checked_on": "2026-12-06",
+          "note": "Yellow Hòa Mã sign shows 53 Cao Thắng, matching the creator address."
+        }
       },
       {
         "venue": "Bánh Mì Huỳnh Hoa",
         "address_as_reported": "26 Lê Thị Riêng",
-        "reference": "10:51"
+        "reference": "10:51",
+        "photo_review": {
+          "catalog_place_id": "a8dcd4f8-3ffb-4f01-b1c3-2d4e5bbb5a7f",
+          "checked_on": "2026-12-06",
+          "note": "Street-level sandwich counter. Multiple catalog entries share the reported address."
+        }
       },
       {
         "venue": "Phúc Hải Quán",
@@ -231,7 +246,12 @@
       {
         "venue": "United Bar",
         "address_as_reported": "02 Nguyễn Chí Thanh",
-        "reference": "description 10"
+        "reference": "description 10",
+        "photo_review": {
+          "catalog_place_id": "82fa92a5-1a0f-58c9-8e7d-a21a2d1b596c",
+          "checked_on": "2026-12-06",
+          "note": "Bar interior. Address matches the creator. No identifying sign is visible."
+        }
       }
     ]
   },
