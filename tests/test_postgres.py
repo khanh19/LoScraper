@@ -2,7 +2,7 @@
 from argparse import Namespace
 import copy
 from contextlib import redirect_stdout
-from datetime import timedelta
+from datetime import datetime, timedelta
 from io import StringIO
 import os
 from pathlib import Path
@@ -11,9 +11,10 @@ import unittest
 from unittest.mock import Mock, patch
 from urllib.parse import urlsplit
 
+from bs4 import BeautifulSoup
 import psycopg
 
-from trending.model import CONFIRMED_SCHEDULE_CONFLICT, Occurrence
+from trending.model import CONFIRMED_SCHEDULE_CONFLICT, Candidate, ICT, Occurrence
 from trending.coverage import collector_write_blocker, read_coverage
 from trending.__main__ import run
 from trending.store import Store
@@ -212,6 +213,54 @@ class Persistence(unittest.TestCase):
         c.verified_at = checked.isoformat()
         self.store.upsert(c, checked)
         self.assertEqual(len(self.feed(checked)), 1)
+
+    def test_replay_cama_organizer_notice_keeps_one_saved_event(self) -> None:
+        listing = "https://hanoigrapevine.com/2013/09/cama-festival-7-2"
+        notice = "https://hanoigrapevine.com/2013/10/cama-festival-7-cancelled"
+        before = datetime(2013, 10, 7, 12, tzinfo=ICT)
+        after = before + timedelta(days=1)
+        event = Candidate(
+            "hanoigrapevine", "Hanoi Grapevine", listing, "CAMA Festival 7", "event",
+            city_slug="hanoi", venue_name="American Club", address="19–21 Hai Bà Trưng, Hà Nội",
+            category="music", location_evidence=listing, verified_at=before.isoformat(),
+            published_at="2013-09-16T12:00:00+07:00",
+            occurrences=[Occurrence("2013-10-12T13:00:00+07:00", "2013-10-12T23:00:00+07:00")],
+        )
+        self.store.register(event.source_slug, event.source_name, True)
+        item_id = self.store.upsert(event, before)
+        snapshot, = self.feed(before)
+        self.store.db.execute("""
+            WITH owner AS (INSERT INTO users DEFAULT VALUES RETURNING id)
+            INSERT INTO discovery_bookmarks(user_id,item_id,snapshot)
+            SELECT id,%s,%s FROM owner
+        """, (item_id, psycopg.types.json.Jsonb(snapshot)))
+        self.replay_grapevine_pages(listing, notice, after)
+        self.replay_grapevine_pages(listing, notice, after)
+        self.assertEqual(self.feed(after), [])
+        saved = self.store.db.execute("""
+            SELECT b.item_id::text AS id, o.facts->>'cancellation_notice_url' AS notice
+            FROM discovery_bookmarks b JOIN discovery_observations o ON o.item_id = b.item_id
+            WHERE o.status='cancelled' AND o.facts->'publisher_confirmed_cancellation'='true'::jsonb
+        """).fetchall()
+        self.assertEqual(saved, [{"id": item_id, "notice": notice}])
+
+    def replay_grapevine_pages(self, listing: str, notice: str, when: datetime) -> None:
+        fixtures = Path(__file__).parent / "fixtures" / "cama"
+        pages = {listing: "listing.html", notice: "notice.html"}
+        config = {"hanoigrapevine": {"name": "Hanoi Grapevine", "hosts": ["hanoigrapevine.com"],
+                                     "seeds": [], "enabled": True}}
+        args = Namespace(sources="hanoigrapevine", city=None, write_db=True, providers=False,
+                         browser=False, pilot=False, supplemental=False, limit=1, lead_url=[listing], out=None)
+        with (patch.dict(os.environ, {"DATABASE_URL": URL}),
+              patch("trending.__main__.load_sources", return_value=config),
+              patch("trending.__main__.PublicClient") as client,
+              patch("trending.__main__.datetime") as clock, redirect_stdout(StringIO())):
+            clock.now.return_value = when
+            client.return_value.get.side_effect = lambda url, hosts, render=False: BeautifulSoup(
+                (fixtures / pages[url]).read_text(), "html.parser")
+            report = run(args)
+        self.assertEqual(report["sources"]["hanoigrapevine"]["failed"], 0, report["sources"])
+        self.assertEqual(client.return_value.get.call_count, 2)
 
     def test_conflicting_source_dates_are_not_published(self):
         c=candidate();self.store.upsert(c,NOW)

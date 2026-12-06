@@ -387,6 +387,34 @@ class Grapevine(Adapter):
                 raise
             return client.get(url, self.hosts, render=True)
 
+    def enrich(self, c: Candidate, soup: BeautifulSoup, client: PublicClient, now: datetime) -> Candidate:
+        """Confirm a withdrawn listing against its event-specific publisher notice."""
+        heading = soup.select_one(".td-post-text-content > h4:has(del) + h4")
+        if not heading or folded(heading.get_text(" ", strip=True)) not in {
+            "cancelled more info here", "canceled more info here",
+        }:
+            return c
+        link = heading.select_one("a[href]")
+        if link is None:
+            return c
+        try:
+            notice_url = canonical(urljoin(c.source_url, str(link["href"])))
+        except ValueError:
+            return c
+        if urlsplit(notice_url).hostname not in self.hosts:
+            return c
+        notice = self.fetch(client, notice_url)
+        title = notice.select_one("h1")
+        expected = folded(c.title)
+        if not title or folded(title.get_text(" ", strip=True)) not in {
+            f"{expected} cancelled", f"{expected} canceled",
+        }:
+            return c
+        c.status = "cancelled"
+        c.reasons.append(PUBLISHER_CONFIRMED_CANCELLATION)
+        c.cancellation_notice_url = notice_url
+        return c
+
     def parse(self, soup, url, now):
         c = super().parse(soup, url, now)
         body = soup.select_one(self.content_selector)

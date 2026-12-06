@@ -155,6 +155,7 @@ class Candidate:
     entry_key: str = ""
     evidence_locator: str = ""
     replaces_source_url: str = ""
+    cancellation_notice_url: str | None = None
 
     def validate(self, now: datetime) -> list[str]:
         """Normalize permitted fields and return stable decisions for audit receipts."""
