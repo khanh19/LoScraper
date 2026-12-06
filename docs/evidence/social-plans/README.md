@@ -35,3 +35,21 @@ psql -X "$LOCAL_DATABASE_URL" \
 ```
 
 The transaction reuses known place IDs and checks all 12 positions against Encore's editorial view. A second run fails before writing because those plan slugs already exist. For a clean rerun, use a fresh disposable database. Publication on the shared database is a separate reviewed operation.
+
+#### Hosted TestFlight QA
+
+The rollout target is Encore **inbox-qa** and its isolated Supabase project **lo-inbox-staging**. The December 6 read-only preflight found all three city rows and all three route slugs available. The QA database still needed the Top 10 ranking and evidence relations, editorial approval table and view, and the group-size column. It had no Supabase CLI migration ledger. Compare the installed objects with the reviewed migrations on backend #103 before applying individual missing migrations. A bulk migration push would replay unrelated history. Confirm the actual Encore reader can query the new views and has a working Google Places key.
+
+After Khanh approves the backend and rollout, deploy the reviewed SHA to **inbox-qa**. From this directory, connect using the QA publisher's private libpq service with verified TLS. Rehearse the complete transaction once before committing it.
+
+```sh
+psql -X 'service=lo_inbox_qa_publisher sslmode=verify-full' \
+  -v manifest="$(jq -c . reviewed-2026-12-06.json)" -f publish-inbox-qa.sql
+
+psql -X 'service=lo_inbox_qa_publisher sslmode=verify-full' \
+  -v manifest="$(jq -c . reviewed-2026-12-06.json)" -v publish=true -f publish-inbox-qa.sql
+```
+
+The publisher checks the connected host and project identity before inserting any rows. The first command rolls back. A duplicate slug or an ineligible stop aborts the whole edition. If an import response is lost, read back the three slugs and all 12 stop IDs before deciding whether to retry. To withdraw an affected itinerary from Discover, remove the approval on its specific list ID; to withdraw it from ordinary public Plans too, mark that same list inactive. Preserve the branches and existing users' records.
+
+On the signed iPhone connected to **inbox-qa**, select each city in Discover, open its reviewed Plan, and scroll through all four stops. Record the build number, plan slug and screenshot. Check the cover, stop order, branch-specific photos and return to the same city.
