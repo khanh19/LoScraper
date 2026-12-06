@@ -10,7 +10,12 @@
       {
         "venue": "Xôi Yến",
         "address_as_reported": "35B Nguyễn Hữu Huân",
-        "reference": "caption 1"
+        "reference": "caption 1",
+        "branch_check": {
+          "checked_on": "2026-12-06",
+          "source_url": "https://xoiyen.vn/lien-he/",
+          "note": "Venue contact page matches 35B Nguyễn Hữu Huân. Hours vary."
+        }
       },
       {
         "venue": "Phở Cuốn Hưng Bền",
@@ -182,6 +187,11 @@
           "catalog_place_id": "a8dcd4f8-3ffb-4f01-b1c3-2d4e5bbb5a7f",
           "checked_on": "2026-12-06",
           "note": "Street-level sandwich counter. Multiple catalog entries share the reported address."
+        },
+        "branch_check": {
+          "checked_on": "2026-12-06",
+          "source_url": "https://banhmihuynhhoa.vn/lien-he/",
+          "note": "The operator lists 26, 30 and 32 Lê Thị Riêng. Resolve the duplicate catalog records before assigning the photo."
         }
       },
       {
@@ -241,7 +251,12 @@
       {
         "venue": "Tê Bar",
         "address_as_reported": "Tầng 3, 39–41 Nguyễn Thái Học",
-        "reference": "description 9"
+        "reference": "description 9",
+        "branch_check": {
+          "checked_on": "2026-12-06",
+          "source_url": "https://foodtourdanang.vn/te-bar?food=0",
+          "note": "The city food guide places the bar on floor 3, 39–41 Nguyễn Thái Học, and lists evening hours of 19:00–01:30."
+        }
       },
       {
         "venue": "United Bar",
