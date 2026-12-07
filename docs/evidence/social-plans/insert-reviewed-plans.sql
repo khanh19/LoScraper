@@ -11,7 +11,8 @@ CREATE TEMP TABLE stops ON COMMIT DROP AS
 SELECT route.city_id, route.slug, route.checked_at, position,
        item->>'name' AS name, item->>'address' AS address, item->>'google_place_id' AS google_id,
        item->>'maps_url' AS maps_url, item->>'time' AS time_label,
-       item->>'note_vi' AS note, item->>'activity_type' AS activity_type
+       item->>'note_vi' AS note, item->>'activity_type' AS activity_type,
+       coalesce(item->>'venue_category', item->>'activity_type') AS venue_category
 FROM routes route CROSS JOIN LATERAL jsonb_array_elements(route.stops) WITH ORDINALITY AS stop(item, position);
 
 \if :{?licenses}
@@ -67,7 +68,7 @@ BEGIN
 END $$;
 
 INSERT INTO public.places (city_id, google_place_id, source, name, address, venue_category)
-SELECT city_id, google_id, 'curated', name, address, activity_type FROM stops
+SELECT city_id, google_id, 'curated', name, address, venue_category FROM stops
 ON CONFLICT (google_place_id) DO NOTHING;
 
 INSERT INTO public.top_area_venue_evidence (
