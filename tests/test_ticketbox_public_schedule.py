@@ -26,6 +26,36 @@ class TicketboxPublicSchedule(unittest.TestCase):
         self.assertEqual(candidate.occurrences[0].ends_at, "2026-11-22T04:30:00+00:00")
         self.assertEqual(candidate.category, "workshop")
 
+    def test_van_mieu_uses_the_organizer_start_and_keeps_each_ticket_date(self) -> None:
+        self.candidate.source_url = "https://ticketbox.vn/tour-dem-van-mieu-23759"
+        rows = [
+            {"startTime": f"2026-12-{day}T11:30:00Z", "endTime": f"2026-12-{day}T14:30:00Z"}
+            for day in ("09", "12", "13")
+        ]
+        rows.append({"startTime": "2026-12-09T19:00:00+07:00", "endTime": "2026-12-09T21:30:00+07:00"})
+        candidate = self.enrich(rows, 23759)
+        self.assertEqual(
+            [(slot.starts_at, slot.ends_at) for slot in candidate.occurrences],
+            [(f"2026-12-{day}T12:00:00+00:00", f"2026-12-{day}T14:30:00+00:00") for day in ("09", "12", "13")],
+        )
+
+    def test_van_mieu_leaves_other_sessions_and_publisher_status_intact(self) -> None:
+        self.candidate.source_url = "https://ticketbox.vn/tour-dem-van-mieu-23759"
+        rows = [{"startTime": "2026-12-10T11:30:00Z", "endTime": "2026-12-10T14:30:00Z"}]
+        self.assertEqual(self.enrich(rows, 23759).occurrences[0].starts_at, "2026-12-10T11:30:00+00:00")
+        rows = [{"startTime": "2026-12-12T11:30:00Z", "endTime": "2026-12-12T13:30:00Z"}]
+        self.assertEqual(self.enrich(rows, 23759).occurrences[0].ends_at, "2026-12-12T13:30:00+00:00")
+        self.assertEqual(self.enrich(rows, 23759, "cancelled").status, "cancelled")
+
+    def test_rose_workshop_is_unaffected_by_the_van_mieu_rule(self) -> None:
+        self.candidate.source_url = (
+            "https://ticketbox.vn/paint-stitch-workshop-rosy-little-things-from-the-fairy-tale-garden-series-26802"
+        )
+        rows = [{"startTime": "2026-12-12T07:00:00Z", "endTime": "2026-12-12T10:00:00Z"}]
+        self.assertEqual(self.enrich(rows, 26802).occurrences[0].starts_at, "2026-12-12T07:00:00+00:00")
+        evening = [{"startTime": "2026-12-12T11:30:00Z", "endTime": "2026-12-12T14:30:00Z"}]
+        self.assertEqual(self.enrich(evening, 26802).occurrences[0].starts_at, "2026-12-12T11:30:00+00:00")
+
     def test_multi_day_booking_window_is_not_a_fifth_fashion_show(self):
         def row(start, end):
             return {"startTime": start, "endTime": end}

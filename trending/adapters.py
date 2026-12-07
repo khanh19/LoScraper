@@ -273,6 +273,8 @@ class Ticketbox(Adapter):
             c.reasons.append("unresolved_individual_sessions")
             return c
         c.occurrences = self._exclude_multi_show_windows(sessions)
+        if event_id == "23759":
+            c.occurrences = self._van_mieu_tour_sessions(c.occurrences)
         if self._has_admission_windows(data, c.occurrences):
             c.occurrences = []
             c.reasons.extend(('unresolved_admission_session_times', CONFIRMED_SCHEDULE_CONFLICT))
@@ -282,6 +284,28 @@ class Ticketbox(Adapter):
             c.category = next((categories[value] for value in (data.get("categoriesV2") or [])
                                if value in categories), "")
         return c
+
+    @staticmethod
+    def _van_mieu_tour_sessions(sessions: list[Occurrence]) -> list[Occurrence]:
+        """Use the organizer's tour opening time for the standard Ticketbox window."""
+        # The tour operator publishes 19:00–21:30 on Wednesday, Saturday and Sunday.
+        # https://vanmieunighttour.com/faqs
+        corrected: dict[tuple[datetime, datetime, str], Occurrence] = {}
+        for session in sessions:
+            ticket_start = datetime.fromisoformat(session.starts_at)
+            start = ticket_start.astimezone(ICT)
+            end = datetime.fromisoformat(session.ends_at).astimezone(ICT)
+            if (
+                session.precision == "time"
+                and start.date() == end.date()
+                and start.weekday() in {2, 5, 6}
+                and start.time() == time(18, 30)
+                and end.time() == time(21, 30)
+            ):
+                start = start.replace(hour=19, minute=0)
+                session = Occurrence(start.astimezone(ticket_start.tzinfo).isoformat(), session.ends_at)
+            corrected.setdefault((start, end, session.precision), session)
+        return list(corrected.values())
 
     @staticmethod
     def _has_admission_windows(data, sessions):
