@@ -21,7 +21,9 @@ Turn local source pages into places people can actually visit. LoScraper collect
 
 **[Reliability update and operator health](docs/reliability.md)** — migration order, failure recovery, and fresh validation evidence.
 
-**[Watch the step-by-step app walkthrough](docs/demo.md)** — cities, filters, real API results, and venue navigation.
+Save new collection receipts, screenshots and demo exports under the ignored `pilot-output/` directory.
+
+**[Watch the step-by-step app walkthrough](https://github.com/khanh19/LoScraper/blob/e3f05993de9d1bc89cfd0959a5f74a18d74e70f9/docs/demo.md)** — cities, filters, real API results, and venue navigation.
 
 
 **[Coverage and imagery follow-up](docs/coverage-followup.md)** — local setup, review dependencies, validation and remaining limits.
@@ -97,7 +99,7 @@ Database tests are skipped without an explicitly configured disposable PostgreSQ
 |---|---|
 | [Teammate setup](docs/teammate-setup.md) | All three repos, dependencies, local database, app startup, and troubleshooting. |
 | [Tools and status](docs/tool-status.md) | Implemented capabilities, test evidence, and next steps. |
-| [Workflow PowerPoint and PDF](docs/presentations/README.md) | One-slide presentation and matching one-page PDF of the hand-drawn workflow. |
+| [Workflow PowerPoint and PDF](https://github.com/khanh19/LoScraper/blob/e3f05993de9d1bc89cfd0959a5f74a18d74e70f9/docs/presentations/README.md) | One-slide presentation and matching one-page PDF of the hand-drawn workflow. |
 | [Pipeline and workflow diagram](docs/trending.md) | Collection, validation, quotas, refresh, and rollout. |
 | [Environment example](.env.example) | Configuration names; real values belong in ignored files or Actions secrets. |
 

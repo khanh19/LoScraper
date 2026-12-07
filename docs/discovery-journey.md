@@ -74,11 +74,11 @@ Browser save gates and backend bookmark ownership are both tested, but **the ful
 
 ## Evidence and commands
 
-- [Browser walkthrough video](assets/demo/journey-20261108/discovery-journey.mp4) — actual local UI at half speed, silent; not an iPhone recording. External tabs were opened/verified separately and are not composited into this page recording.
-- [Discovery detail](assets/demo/journey-20261108/details.png)
-- [Venue actions](assets/demo/journey-20261108/venue.png)
-- [Saved-item login gate](assets/demo/journey-20261108/saved-login.png)
-- [Desktop preview](assets/demo/journey-20261108/desktop.png)
+- [Browser walkthrough video](https://github.com/khanh19/LoScraper/blob/e3f05993de9d1bc89cfd0959a5f74a18d74e70f9/docs/assets/demo/journey-20261108/discovery-journey.mp4) — actual local UI at half speed, silent; not an iPhone recording. External tabs were opened/verified separately and are not composited into this page recording.
+- [Discovery detail](https://github.com/khanh19/LoScraper/blob/e3f05993de9d1bc89cfd0959a5f74a18d74e70f9/docs/assets/demo/journey-20261108/details.png)
+- [Venue actions](https://github.com/khanh19/LoScraper/blob/e3f05993de9d1bc89cfd0959a5f74a18d74e70f9/docs/assets/demo/journey-20261108/venue.png)
+- [Saved-item login gate](https://github.com/khanh19/LoScraper/blob/e3f05993de9d1bc89cfd0959a5f74a18d74e70f9/docs/assets/demo/journey-20261108/saved-login.png)
+- [Desktop preview](https://github.com/khanh19/LoScraper/blob/e3f05993de9d1bc89cfd0959a5f74a18d74e70f9/docs/assets/demo/journey-20261108/desktop.png)
 
 ```sh
 TRENDING_TEST_DATABASE_URL="postgresql://$USER@127.0.0.1:55442/lo_trending_guards_test" \
@@ -95,7 +95,7 @@ Browser tests require the installed Chrome and Playwright dependencies. Raw coll
 
 The laptop's older Node emitted an unsupported-version warning and the long-lived Metro process exhausted its heap during repeated edits. Final preview uses the already installed Node v24.1.0 with two workers and a bounded heap. Missing Encore runtime dependencies were restored at pinned versions after a local cache loss; no application dependency upgrade was made.
 
-Sanitized receipts: [mobile](assets/demo/journey-20261108/mobile-results.json), [desktop](assets/demo/journey-20261108/desktop-results.json), [fault injection](assets/demo/journey-20261108/fault-results.json), [images](assets/demo/journey-20261108/image-results.json), [collection](assets/demo/journey-20261108/collection-summary.json). Both final browser runs had zero page errors and zero failed requests. Each logged the existing missing `/favicon.ico` 404; discovery API responses were successful.
+Sanitized receipts: [mobile](https://github.com/khanh19/LoScraper/blob/e3f05993de9d1bc89cfd0959a5f74a18d74e70f9/docs/assets/demo/journey-20261108/mobile-results.json), [desktop](https://github.com/khanh19/LoScraper/blob/e3f05993de9d1bc89cfd0959a5f74a18d74e70f9/docs/assets/demo/journey-20261108/desktop-results.json), [fault injection](https://github.com/khanh19/LoScraper/blob/e3f05993de9d1bc89cfd0959a5f74a18d74e70f9/docs/assets/demo/journey-20261108/fault-results.json), [images](https://github.com/khanh19/LoScraper/blob/e3f05993de9d1bc89cfd0959a5f74a18d74e70f9/docs/assets/demo/journey-20261108/image-results.json), [collection](https://github.com/khanh19/LoScraper/blob/e3f05993de9d1bc89cfd0959a5f74a18d74e70f9/docs/assets/demo/journey-20261108/collection-summary.json). Both final browser runs had zero page errors and zero failed requests. Each logged the existing missing `/favicon.ico` 404; discovery API responses were successful.
 
 ## Remaining work
 
