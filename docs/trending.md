@@ -4,9 +4,9 @@
 
 Start with the [teammate setup guide](teammate-setup.md) and [tool/status matrix](tool-status.md). This page explains the pipeline and retains the dated end-to-end evidence.
 
-![Lô What’s Trending workflow: sources, normalization, validation, database updates, API delivery, app rendering, and refresh controls.](assets/trending-workflow-hand-drawn.png)
+![Lô What’s Trending workflow: sources, normalization, validation, database updates, API delivery, app rendering, and refresh controls.](https://github.com/khanh19/LoScraper/blob/e3f05993de9d1bc89cfd0959a5f74a18d74e70f9/docs/assets/trending-workflow-hand-drawn.png?raw=true)
 
-[Download the one-slide PowerPoint](presentations/whats-trending-workflow.pptx) · [View the one-page PDF](presentations/whats-trending-workflow.pdf). The hand-drawn artwork is preserved as one image.
+[Download the one-slide PowerPoint](https://github.com/khanh19/LoScraper/blob/e3f05993de9d1bc89cfd0959a5f74a18d74e70f9/docs/presentations/whats-trending-workflow.pptx) · [View the one-page PDF](https://github.com/khanh19/LoScraper/blob/e3f05993de9d1bc89cfd0959a5f74a18d74e70f9/docs/presentations/whats-trending-workflow.pdf). The hand-drawn artwork is preserved as one image.
 
 Workflow snapshot: 7 November 2026 in New York / 8 November 2026 in Vietnam. Solid arrows show the main data flow; the dashed branch is optional provider discovery. Social publication and the daily schedule remain disabled.
 
