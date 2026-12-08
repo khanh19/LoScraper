@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 from datetime import timedelta
 from bs4 import BeautifulSoup
 from trending.adapters import (
-    HanoiYouthTheatre, HoanKiemHeritage, HoGuomOpera, LifeOfDaNang, VaranVietnam, YogaLabHanoi,
+    CollectionSource, HanoiYouthTheatre, HoanKiemHeritage, HoGuomOpera, LifeOfDaNang, VaranVietnam, YogaLabHanoi,
     category, collect_source, load_sources,
 )
 from test_trending import NOW, candidate
@@ -57,7 +57,7 @@ class WeeklyCoverage(unittest.TestCase):
             def links(self,soup,base):
                 return [base+'/one',base+'/two']
             def parse_many(self,*args):return []
-        config={'seeds':['https://example.com/food','https://example.com/culture']}
+        config: CollectionSource = {'seeds':['https://example.com/food','https://example.com/culture']}
         with patch.dict('trending.adapters.CLASSES',{'test':Adapter}):
             collect_source('test',config,None,NOW,2)
         self.assertEqual(fetched[2:],['https://example.com/food/one','https://example.com/culture/one'])
@@ -184,7 +184,7 @@ class WeeklyCoverage(unittest.TestCase):
         path = '/chuong-trinh-bieu-dien/st-petersburg-night-2088'
         title = 'ST PETERSBURG NIGHT'
 
-        def page(data, body=''):
+        def page(data: object, body: str | BeautifulSoup = '') -> BeautifulSoup:
             node = {'props': {'pageProps': {'data': data}}}
             return BeautifulSoup(f'<script id="__NEXT_DATA__">{json.dumps(node)}</script>{body}', 'html.parser')
 

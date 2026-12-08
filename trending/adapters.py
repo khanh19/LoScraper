@@ -3,9 +3,11 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
+from collections.abc import Callable, Sequence
 from datetime import date, datetime, time, timedelta
 from itertools import zip_longest
 from pathlib import Path
+from typing import NotRequired, TypedDict
 from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup
@@ -1610,8 +1612,29 @@ def load_sources():
     return json.loads(Path(__file__).with_name('sources.json').read_text())
 
 
-def collect_source(slug, config, client, now, limit=12, extra_urls=(), heartbeat=lambda: None,
-                   metrics=None, existing_only=False, on_candidate=None):
+class CollectionSource(TypedDict):
+    """Configuration fields used by the source collection loop."""
+
+    seeds: list[str]
+    hosts: NotRequired[list[str]]
+    detail_pages: NotRequired[list[str]]
+    reviewed_detail_pages: NotRequired[list[str]]
+    review_holds: NotRequired[dict[str, str]]
+
+
+def collect_source(
+    slug: str,
+    config: CollectionSource,
+    client: object,
+    now: datetime,
+    limit: int = 12,
+    extra_urls: Sequence[str] = (),
+    heartbeat: Callable[[], None] = lambda: None,
+    metrics: dict[str, int] | None = None,
+    existing_only: bool = False,
+    on_candidate: Callable[[Candidate], None] | None = None,
+) -> tuple[list[Candidate], list[dict[str, str]]]:
+    """Recheck known URLs or collect candidates within a source's request budget."""
     adapter = CLASSES[slug](slug, config)
     metrics = metrics if metrics is not None else {}
     metrics.update(listing_pages=0,detail_pages=0,extracted_entries=0)
