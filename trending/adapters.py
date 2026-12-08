@@ -233,7 +233,10 @@ class Ticketbox(Adapter):
     content_selector = "main"
     link_pattern = r"^/(?!search|customer|organizer)[a-z0-9-]+-\d{4,}$"
 
-    def enrich(self, c, soup, client, now):
+    def enrich(
+        self, c: Candidate, soup: BeautifulSoup | None, client: PublicClient, now: datetime | None
+    ) -> Candidate:
+        """Resolve a Ticketbox listing against the publisher's event response."""
         match = re.search(r"-(\d+)/?$", urlsplit(c.source_url).path)
         if not match:
             c.reasons.append("unresolved_individual_sessions")
