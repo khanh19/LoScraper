@@ -64,4 +64,25 @@ psql -X 'service=lo_inbox_qa_publisher sslmode=verify-full' \
 
 The publisher checks the connected host and project identity before inserting any rows. The first command rolls back. A duplicate slug or an ineligible stop aborts the whole edition. If an import response is lost, read back the three slugs and all 12 stop IDs before deciding whether to retry. To withdraw an affected itinerary from Discover, remove the approval on its specific list ID; to withdraw it from ordinary public Plans too, mark that same list inactive. Preserve the branches and existing users' records.
 
+### Existing photo evidence conflicts
+
+The importer reuses the exact Google Place ID and preserves an existing
+`top_area_venue_evidence` row. For a licensed stop, the editorial view must
+return the registered image URL, credit, and source URL with provider
+`licensed`. A revoked or expired row, a Google-backed photo, or a different
+licensed photo can make the rehearsal fail with
+`At least one stop failed the public editorial view`. The transaction rolls
+back the whole edition.
+
+Use the stop's Google Place ID to inspect the current evidence and compare
+it with `editorial-qa-photos.json`. If the existing photo is suitable, verify
+its exact branch and license, then have Khanh approve the matching photo
+register. If the evidence must change, have Khanh review a separate correction
+for that one place. Check any Top 10 lists or Plans that share the place ID
+before applying the correction. Keep the place ID and license record. A
+nearby stop with a verified licensed photo is another option if it fits the route.
+
+After approval of the corrected evidence or route, rerun the rollback
+rehearsal. Publish only after all 12 stop photos pass the editorial view check.
+
 On the signed iPhone connected to **inbox-qa**, select each city in Discover, open its reviewed Plan, and scroll through all four stops. Record the build number, plan slug and screenshot. Check the cover, stop order, branch-specific photos and return to the same city.
