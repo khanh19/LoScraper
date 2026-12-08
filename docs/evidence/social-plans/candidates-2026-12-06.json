@@ -1,0 +1,303 @@
+[
+  {
+    "city": "hanoi",
+    "title_vi": "Ăn một vòng phố cổ",
+    "source_url": "https://vt.tiktok.com/ZSpKsWs63/",
+    "creator": "@xiensscran",
+    "evidence": "LO-SOC-078",
+    "status": "candidate",
+    "stops": [
+      {
+        "venue": "Xôi Yến",
+        "address_as_reported": "35B Nguyễn Hữu Huân",
+        "reference": "caption 1",
+        "branch_check": {
+          "checked_on": "2026-12-06",
+          "source_url": "https://xoiyen.vn/lien-he/",
+          "note": "Venue contact page matches 35B Nguyễn Hữu Huân. Hours vary."
+        }
+      },
+      {
+        "venue": "Phở Cuốn Hưng Bền",
+        "address_as_reported": "118 Trấn Vũ",
+        "reference": "caption 2"
+      },
+      {
+        "venue": "Phở xào Bà Thanh Béo",
+        "address_as_reported": "11 Hàng Buồm",
+        "reference": "caption 3"
+      },
+      {
+        "venue": "Bánh cuốn nóng",
+        "address_as_reported": "27 Hàng Điếu",
+        "reference": "caption 4"
+      },
+      {
+        "venue": "Sinh tố Hoa Béo",
+        "address_as_reported": "17 Tố Tịch",
+        "reference": "caption 5"
+      }
+    ]
+  },
+  {
+    "city": "hanoi",
+    "title_vi": "Ăn vặt quanh Hàng Chiếu",
+    "source_url": "https://vt.tiktok.com/ZSpKG8YDW/",
+    "creator": "@ninhtito",
+    "evidence": "LO-SOC-082",
+    "status": "candidate",
+    "stops": [
+      {
+        "venue": "Xôi cô Thảo",
+        "address_as_reported": "43 Hàng Mã",
+        "reference": "caption 1"
+      },
+      {
+        "venue": "Bánh giò cô An",
+        "address_as_reported": "13 Hàng Giấy",
+        "reference": "caption 2"
+      },
+      {
+        "venue": "Chả rươi Hưng Thịnh",
+        "address_as_reported": "01 Hàng Chiếu",
+        "reference": "caption 3"
+      },
+      {
+        "venue": "Bánh rán Hàng Chiếu",
+        "address_as_reported": "52 Hàng Chiếu",
+        "reference": "caption 4"
+      }
+    ]
+  },
+  {
+    "city": "hanoi",
+    "title_vi": "Món ngọt và quà chiều phố cổ",
+    "source_url": "https://vt.tiktok.com/ZSpKG8YDW/",
+    "creator": "@ninhtito",
+    "evidence": "LO-SOC-082",
+    "status": "candidate",
+    "stops": [
+      {
+        "venue": "Chè Hương Hải",
+        "address_as_reported": "93 Hàng Bạc",
+        "reference": "caption 6"
+      },
+      {
+        "venue": "Cháo sườn bà Lợi còng",
+        "address_as_reported": "39 Hàng Điếu",
+        "reference": "caption 7"
+      },
+      {
+        "venue": "Miến lươn Đông Thịnh",
+        "address_as_reported": "87 Hàng Điếu",
+        "reference": "caption 8"
+      },
+      {
+        "venue": "Hồng trà sủi bọt Thanh Hoa",
+        "address_as_reported": "20 Hàng Mắm",
+        "reference": "caption 10"
+      }
+    ]
+  },
+  {
+    "city": "hcmc",
+    "title_vi": "Cơm tấm, món Nhật và đồ ngọt",
+    "source_url": "https://vt.tiktok.com/ZSpw7D7Cf/",
+    "creator": "@hannah._dulset",
+    "evidence": "LO-SOC-061",
+    "status": "candidate",
+    "stops": [
+      {
+        "venue": "Cơm tấm Hồng Calmette",
+        "reference": "caption 1",
+        "photo_review": {
+          "catalog_place_id": "9149277e-473f-48be-8c74-4099f474344c",
+          "checked_on": "2026-12-06",
+          "note": "Storefront sign reads Hồng Calmette. Two catalog entries share the same address. Confirm the branch shown in the creator video."
+        }
+      },
+      {
+        "venue": "Gyukatsu Yosakura",
+        "reference": "caption 2"
+      },
+      {
+        "venue": "Homm Dessert",
+        "reference": "caption 3"
+      },
+      {
+        "venue": "HÔM Cafe",
+        "reference": "caption 4"
+      }
+    ]
+  },
+  {
+    "city": "hcmc",
+    "title_vi": "Một vòng bánh mì, phở và cà phê trứng",
+    "source_url": "https://www.instagram.com/reel/DSiOeDWkr7a/",
+    "creator": "@looandbeholdd",
+    "evidence": "LO-SOC-045",
+    "status": "candidate",
+    "stops": [
+      {
+        "venue": "Bánh Mì Mẹ Ỉn",
+        "reference": "caption 1"
+      },
+      {
+        "venue": "Mẹ Ỉn Noodles",
+        "reference": "caption 2"
+      },
+      {
+        "venue": "Eggyolk Coffee",
+        "reference": "caption 3–4"
+      },
+      {
+        "venue": "Chang Kang Kung",
+        "reference": "caption 5"
+      }
+    ]
+  },
+  {
+    "city": "hcmc",
+    "title_vi": "Bốn kiểu bánh mì Sài Gòn",
+    "source_url": "https://www.youtube.com/watch?v=sXgDc3q-YMw",
+    "creator": "Hungry Two Travel",
+    "evidence": "sXgDc3q-YMw",
+    "status": "candidate",
+    "stops": [
+      {
+        "venue": "Bánh Mì Bà Cụ",
+        "address_as_reported": "54 Mạc Đĩnh Chi",
+        "reference": "01:04"
+      },
+      {
+        "venue": "Bánh Mì Hòa Mã",
+        "address_as_reported": "53 Cao Thắng",
+        "reference": "05:08",
+        "photo_review": {
+          "catalog_place_id": "cfb6829e-02f9-4757-9ab9-a163646d42a0",
+          "checked_on": "2026-12-06",
+          "note": "Yellow Hòa Mã sign shows 53 Cao Thắng, matching the creator address."
+        }
+      },
+      {
+        "venue": "Bánh Mì Huỳnh Hoa",
+        "address_as_reported": "26 Lê Thị Riêng",
+        "reference": "10:51",
+        "photo_review": {
+          "catalog_place_id": "a8dcd4f8-3ffb-4f01-b1c3-2d4e5bbb5a7f",
+          "checked_on": "2026-12-06",
+          "note": "Street-level sandwich counter. Multiple catalog entries share the reported address."
+        },
+        "branch_check": {
+          "checked_on": "2026-12-06",
+          "source_url": "https://banhmihuynhhoa.vn/lien-he/",
+          "note": "The operator lists 26, 30 and 32 Lê Thị Riêng. Resolve the duplicate catalog records before assigning the photo."
+        }
+      },
+      {
+        "venue": "Phúc Hải Quán",
+        "address_as_reported": "3 Nguyễn Thượng Hiền",
+        "reference": "19:44"
+      }
+    ]
+  },
+  {
+    "city": "danang",
+    "title_vi": "Mì Quảng, cà phê và chợ Cồn",
+    "source_url": "https://www.youtube.com/watch?v=BFqB0aoT_Fs",
+    "creator": "What The Pho",
+    "evidence": "BFqB0aoT_Fs",
+    "status": "candidate",
+    "stops": [
+      {
+        "venue": "Quế Sơn quán",
+        "address_as_reported": "192 Lý Tự Trọng",
+        "reference": "description 1"
+      },
+      {
+        "venue": "Chùa Linh Ứng",
+        "address_as_reported": "Bán đảo Sơn Trà",
+        "reference": "description 2"
+      },
+      {
+        "venue": "Hideout Coffee",
+        "address_as_reported": "24 K72 Nguyễn Văn Thoại",
+        "reference": "description 3"
+      },
+      {
+        "venue": "Chợ Cồn",
+        "address_as_reported": "90 Hùng Vương",
+        "reference": "description 4"
+      }
+    ]
+  },
+  {
+    "city": "danang",
+    "title_vi": "Một buổi tối bên sông Hàn",
+    "source_url": "https://www.youtube.com/watch?v=BFqB0aoT_Fs",
+    "creator": "What The Pho",
+    "evidence": "BFqB0aoT_Fs",
+    "status": "candidate",
+    "stops": [
+      {
+        "venue": "Hải Sản Năm Đảnh",
+        "address_as_reported": "139/59/38 Trần Quang Khải",
+        "reference": "description 6"
+      },
+      {
+        "venue": "Cầu Rồng",
+        "reference": "description 8"
+      },
+      {
+        "venue": "Tê Bar",
+        "address_as_reported": "Tầng 3, 39–41 Nguyễn Thái Học",
+        "reference": "description 9",
+        "branch_check": {
+          "checked_on": "2026-12-06",
+          "source_url": "https://foodtourdanang.vn/te-bar?food=0",
+          "note": "The city food guide places the bar on floor 3, 39–41 Nguyễn Thái Học, and lists evening hours of 19:00–01:30."
+        }
+      },
+      {
+        "venue": "United Bar",
+        "address_as_reported": "02 Nguyễn Chí Thanh",
+        "reference": "description 10",
+        "photo_review": {
+          "catalog_place_id": "82fa92a5-1a0f-58c9-8e7d-a21a2d1b596c",
+          "checked_on": "2026-12-06",
+          "note": "Bar interior. Address matches the creator. No identifying sign is visible."
+        }
+      }
+    ]
+  },
+  {
+    "city": "danang",
+    "title_vi": "Bún chả cá, cà phê và kem bơ",
+    "source_url": "https://www.youtube.com/watch?v=CnHy15onhMI",
+    "creator": "Hungry Two Travel",
+    "evidence": "CnHy15onhMI",
+    "status": "candidate",
+    "stops": [
+      {
+        "venue": "Bún Chả Cá Bà Lữ",
+        "address_as_reported": "319 Hùng Vương",
+        "reference": "06:45"
+      },
+      {
+        "venue": "Cà Phê Long",
+        "address_as_reported": "123 Lê Lợi",
+        "reference": "13:07"
+      },
+      {
+        "venue": "Kem Bơ Cô Vân",
+        "address_as_reported": "Chợ Bắc Mỹ An",
+        "reference": "19:23"
+      },
+      {
+        "venue": "Bánh Tráng Kẹp A Ri",
+        "address_as_reported": "122 Hoàng Bích Sơn",
+        "reference": "23:26"
+      }
+    ]
+  }
+]

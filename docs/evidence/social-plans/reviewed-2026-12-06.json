@@ -1,0 +1,251 @@
+{
+  "checked_at": "2026-12-06T18:28:00Z",
+  "timezone": "Asia/Ho_Chi_Minh",
+  "plans": [
+    {
+      "city": "hanoi",
+      "slug": "lo-an-toi-pho-co",
+      "title_vi": "Một tối ăn quanh phố cổ",
+      "title_en": "Four stops in the Old Quarter",
+      "area": "Phố cổ Hà Nội",
+      "subtitle_vi": "Bắt đầu ở Nguyễn Hữu Huân, ghé Hàng Mắm uống trà rồi đi bộ ăn phở xào và bánh cuốn.",
+      "visit_days_iso": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "stops": [
+        {
+          "name": "Xôi Yến",
+          "address": "35B Nguyễn Hữu Huân",
+          "google_place_id": "ChIJr1GXTvWrNTERIJPx-PLlIJc",
+          "maps_url": "https://maps.google.com/?cid=10889956730703287072",
+          "time": "17:00",
+          "activity_type": "restaurant",
+          "note_vi": "Gọi một phần xôi để chia nhau, dành bụng cho ba điểm sau.",
+          "source_url": "https://vt.tiktok.com/ZSpKsWs63/",
+          "creator": "@xiensscran",
+          "reference": "caption 1"
+        },
+        {
+          "name": "Hồng trà sủi bọt Thanh Hoa",
+          "address": "20 Hàng Mắm",
+          "google_place_id": "ChIJ8c4w8MCrNTER2XFuetkaAec",
+          "maps_url": "https://maps.google.com/?cid=16645615219102347737",
+          "time": "17:45",
+          "activity_type": "cafe",
+          "note_vi": "Rẽ sang Hàng Mắm nghỉ chân với một ly hồng trà.",
+          "source_url": "https://vt.tiktok.com/ZSpKG8YDW/",
+          "creator": "@ninhtito",
+          "reference": "caption 10",
+          "from_previous": {
+            "mode": "foot",
+            "distance_m": 8,
+            "estimated_minutes": 1
+          }
+        },
+        {
+          "name": "Phở xào Bà Thanh Béo",
+          "address": "11 Hàng Buồm",
+          "google_place_id": "ChIJ3b1qqsCrNTER03V6sf3VMSE",
+          "maps_url": "https://maps.google.com/?cid=2391928162691478995",
+          "time": "18:45",
+          "activity_type": "restaurant",
+          "note_vi": "Đi bộ đến Hàng Buồm, ghé quán phở xào sau giờ mở cửa buổi chiều.",
+          "source_url": "https://vt.tiktok.com/ZSpKsWs63/",
+          "creator": "@xiensscran",
+          "reference": "caption 3",
+          "from_previous": {
+            "mode": "foot",
+            "distance_m": 427,
+            "estimated_minutes": 6
+          }
+        },
+        {
+          "name": "Bánh cuốn nóng",
+          "address": "27 Hàng Điếu",
+          "google_place_id": "ChIJC4CEHtGrNTER861xt7QE-78",
+          "maps_url": "https://maps.google.com/?cid=13833655854616915443",
+          "time": "20:00",
+          "activity_type": "restaurant",
+          "note_vi": "Kết thúc ở hàng bánh cuốn nóng số 27 Hàng Điếu.",
+          "source_url": "https://vt.tiktok.com/ZSpKsWs63/",
+          "creator": "@xiensscran",
+          "reference": "caption 4",
+          "from_previous": {
+            "mode": "foot",
+            "distance_m": 810,
+            "estimated_minutes": 11
+          }
+        }
+      ]
+    },
+    {
+      "city": "hcmc",
+      "slug": "lo-banh-mi-sai-gon",
+      "title_vi": "Chia nhau bốn ổ bánh mì Sài Gòn",
+      "title_en": "A four-stop Saigon bánh mì tour",
+      "area": "Tân Định – Bàn Cờ – Bến Thành",
+      "subtitle_vi": "Đi từ thứ Hai đến thứ Bảy. Nên đi cùng bạn để chia phần. Hai hàng đầu chỉ bán buổi sáng.",
+      "visit_days_iso": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "stops": [
+        {
+          "name": "Bánh Mì Bà Cụ",
+          "address": "54 Mạc Đĩnh Chi",
+          "google_place_id": "ChIJwba1qcAvdTERDZ8WOu6H_rs",
+          "maps_url": "https://maps.google.com/?cid=13546414186423557901",
+          "time": "07:00",
+          "activity_type": "restaurant",
+          "note_vi": "Bắt đầu ở xe bánh mì trên đường Mạc Đĩnh Chi. Hàng nghỉ Chủ nhật.",
+          "source_url": "https://www.youtube.com/watch?v=sXgDc3q-YMw",
+          "creator": "Hungry Two Travel",
+          "reference": "01:04"
+        },
+        {
+          "name": "Bánh Mì Hòa Mã",
+          "address": "53 Cao Thắng",
+          "google_place_id": "ChIJHcwijyEvdTERt9X0yTz8iVk",
+          "maps_url": "https://maps.google.com/?cid=6451965279201449399",
+          "time": "08:45",
+          "activity_type": "restaurant",
+          "note_vi": "Dành thời gian đi bộ đến Cao Thắng, ngồi xuống ăn bánh mì chảo.",
+          "source_url": "https://www.youtube.com/watch?v=sXgDc3q-YMw",
+          "creator": "Hungry Two Travel",
+          "reference": "05:08",
+          "from_previous": {
+            "mode": "foot",
+            "distance_m": 2803,
+            "estimated_minutes": 38
+          }
+        },
+        {
+          "name": "Phúc Hải Quán",
+          "address": "3 Nguyễn Thượng Hiền",
+          "google_place_id": "ChIJYbZfLCQvdTERhQjIkk96kSM",
+          "maps_url": "https://maps.google.com/?cid=2562964145134110853",
+          "time": "10:15",
+          "activity_type": "restaurant",
+          "note_vi": "Đi bộ sang Nguyễn Thượng Hiền, chia nhau một ổ bánh mì heo quay.",
+          "source_url": "https://www.youtube.com/watch?v=sXgDc3q-YMw",
+          "creator": "Hungry Two Travel",
+          "reference": "19:44",
+          "from_previous": {
+            "mode": "foot",
+            "distance_m": 727,
+            "estimated_minutes": 10
+          }
+        },
+        {
+          "name": "Bánh Mì Huỳnh Hoa",
+          "address": "26 Lê Thị Riêng",
+          "google_place_id": "ChIJ9bBIK5ovdTERXOUNNEW8YGo",
+          "maps_url": "https://maps.google.com/?cid=7665333571196675420",
+          "time": "12:00",
+          "activity_type": "restaurant",
+          "note_vi": "Ghé đúng chi nhánh 26 Lê Thị Riêng để mua phần cuối mang về.",
+          "source_url": "https://www.youtube.com/watch?v=sXgDc3q-YMw",
+          "creator": "Hungry Two Travel",
+          "reference": "10:51",
+          "from_previous": {
+            "mode": "foot",
+            "distance_m": 824,
+            "estimated_minutes": 11
+          }
+        }
+      ]
+    },
+    {
+      "city": "danang",
+      "slug": "lo-bun-ca-ca-phe-kem-bo",
+      "title_vi": "Từ tô bún chả cá đến chợ Bắc Mỹ An",
+      "title_en": "Fish cakes, coffee and avocado ice cream",
+      "area": "Hải Châu – Bắc Mỹ An – An Hải",
+      "subtitle_vi": "Ăn bún chả cá, ghé cà phê rồi qua sông ăn kem bơ và bánh tráng kẹp. Nên đi xe giữa các điểm.",
+      "visit_days_iso": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "stops": [
+        {
+          "name": "Bún Chả Cá Bà Lữ",
+          "address": "319 Hùng Vương",
+          "google_place_id": "ChIJJ3rLCgAZQjERIG6NADlRX2U",
+          "maps_url": "https://maps.google.com/?cid=7304646425882488352",
+          "time": "10:30",
+          "activity_type": "restaurant",
+          "note_vi": "Bắt đầu ở quán bún chả cá trên đường Hùng Vương.",
+          "source_url": "https://www.youtube.com/watch?v=CnHy15onhMI",
+          "creator": "Hungry Two Travel",
+          "reference": "06:45"
+        },
+        {
+          "name": "Cà Phê Long",
+          "address": "123 Lê Lợi",
+          "google_place_id": "ChIJB7yj8PkZQjERJb94TzkdQWo",
+          "maps_url": "https://maps.google.com/?cid=7656432973490208549",
+          "time": "11:45",
+          "activity_type": "cafe",
+          "note_vi": "Ghé quán trên đường Lê Lợi uống cà phê trước khi qua sông.",
+          "source_url": "https://www.youtube.com/watch?v=CnHy15onhMI",
+          "creator": "Hungry Two Travel",
+          "reference": "13:07",
+          "from_previous": {
+            "mode": "driving",
+            "distance_m": 1910,
+            "estimated_minutes": 3
+          }
+        },
+        {
+          "name": "Kem Bơ Cô Vân",
+          "address": "Chợ Bắc Mỹ An",
+          "google_place_id": "ChIJO6eQDg0XQjER21U-VOeG7y4",
+          "maps_url": "https://maps.google.com/?cid=3382070173287470555",
+          "time": "13:15",
+          "activity_type": "restaurant",
+          "note_vi": "Vào chợ Bắc Mỹ An, tìm hàng kem bơ Cô Vân.",
+          "source_url": "https://www.youtube.com/watch?v=CnHy15onhMI",
+          "creator": "Hungry Two Travel",
+          "reference": "19:23",
+          "from_previous": {
+            "mode": "driving",
+            "distance_m": 5635,
+            "estimated_minutes": 7
+          }
+        },
+        {
+          "name": "Bánh Tráng Kẹp A Ri",
+          "address": "122 Hoàng Bích Sơn",
+          "google_place_id": "ChIJyzuui_0XQjER4Ffa0rE0m2o",
+          "maps_url": "https://maps.google.com/?cid=7681791527761893344",
+          "time": "14:45",
+          "activity_type": "restaurant",
+          "note_vi": "Ghé đường Hoàng Bích Sơn sau giờ mở cửa để thử bánh tráng kẹp.",
+          "source_url": "https://www.youtube.com/watch?v=CnHy15onhMI",
+          "creator": "Hungry Two Travel",
+          "reference": "23:26",
+          "from_previous": {
+            "mode": "driving",
+            "distance_m": 4608,
+            "estimated_minutes": 7
+          }
+        }
+      ]
+    }
+  ]
+}
