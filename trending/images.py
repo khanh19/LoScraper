@@ -1,35 +1,84 @@
-"""Explicit, reviewable image permissions; accessible URLs are never permission."""
+"""Require an explicit image license before a candidate may display an image."""
+
 import json
+from collections.abc import Iterable, Mapping
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
-from .model import canonical, parse_time
+
+from trending.model import Candidate, canonical, parse_time
+
+PERMISSION_MANIFEST = "image_permissions.json"
 
 
-def permissions(now):
-    rows=json.loads(Path(__file__).with_name('image_permissions.json').read_text())
-    for p in rows:
-        if p['scope'] not in {'asset','publisher'} or not p['id'] or not p['creator'] or not p.get('license_name'):
-            raise ValueError('invalid_image_permission')
-        for key in ('license_url','evidence_url'):
-            canonical(p[key])
-        reviewed=parse_time(p['reviewed_at'])
-        if not reviewed or reviewed>now:raise ValueError('invalid_permission_review_date')
-        if p['scope']=='asset':canonical(p['image_url'])
-        elif not p.get('asset_host'):raise ValueError('missing_asset_host')
-    return rows
+def permissions(now: datetime) -> list[dict[str, object]]:
+    """Keep the reviewed manifest as the source of truth for stored policies."""
+    manifest = Path(__file__).with_name(PERMISSION_MANIFEST)
+    decoded: object = json.loads(manifest.read_text())
+    if not isinstance(decoded, list):
+        raise TypeError("invalid_image_permission")
+
+    records: list[dict[str, object]] = []
+    for row in decoded:
+        if not isinstance(row, dict):
+            raise TypeError("invalid_image_permission")
+        record: dict[str, object] = row
+        _validate_record(record, now)
+        records.append(record)
+    return records
 
 
-def authorize(c,now,records=None):
-    c.image_permission=None
-    c.image_permitted=False
-    if not c.image_url or not c.image_association_verified:return
-    for p in permissions(now) if records is None else records:
-        if p.get('revoked') or p.get('source_slug')!=c.source_slug:continue
-        reviewed=parse_time(p.get('reviewed_at'))
-        if not reviewed or reviewed>now:continue
-        matches=(p['scope']=='asset' and p.get('image_url')==c.image_url) or (
-            p['scope']=='publisher' and p.get('asset_host')==urlsplit(c.image_url).hostname)
-        if matches:
-            c.image_permission=dict(p)
-            c.image_permitted=True
+def _validate_record(record: Mapping[str, object], now: datetime) -> None:
+    scope = record["scope"]
+    if scope not in ("asset", "publisher") or not all(
+        (record["id"], record["creator"], record.get("license_name"))
+    ):
+        raise ValueError("invalid_image_permission")
+
+    for field in ("license_url", "evidence_url"):
+        value = record[field]
+        if not isinstance(value, str):
+            raise TypeError("invalid_image_permission_url")
+        canonical(value)
+    reviewed_at = parse_time(record["reviewed_at"])
+    if not reviewed_at or reviewed_at > now:
+        raise ValueError("invalid_permission_review_date")
+    if scope == "asset":
+        image_url = record["image_url"]
+        if not isinstance(image_url, str):
+            raise TypeError("invalid_image_permission_url")
+        canonical(image_url)
+    elif not record.get("asset_host"):
+        raise ValueError("missing_asset_host")
+
+
+def authorize(
+    candidate: Candidate,
+    now: datetime,
+    records: Iterable[Mapping[str, object]] | None = None,
+) -> None:
+    """Grant reuse only after the source and image match reviewed evidence."""
+    candidate.image_permission = None
+    candidate.image_permitted = False
+    image_url = candidate.image_url
+    if not image_url or not candidate.image_association_verified:
+        return
+
+    policies = permissions(now) if records is None else records
+    for record in policies:
+        if record.get("revoked") or record.get("source_slug") != candidate.source_slug:
+            continue
+        reviewed_at = parse_time(record.get("reviewed_at"))
+        if not reviewed_at or reviewed_at > now:
+            continue
+
+        scope = record["scope"]
+        matches_asset = scope == "asset" and record.get("image_url") == image_url
+        matches_host = (
+            scope == "publisher"
+            and record.get("asset_host") == urlsplit(image_url).hostname
+        )
+        if matches_asset or matches_host:
+            candidate.image_permission = dict(record)
+            candidate.image_permitted = True
             return
