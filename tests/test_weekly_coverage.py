@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 from datetime import timedelta
 from bs4 import BeautifulSoup
 from trending.adapters import (
-    HanoiYouthTheatre, HoanKiemHeritage, HoGuomOpera, LifeOfDaNang, VaranVietnam, YogaLabHanoi,
+    CollectionSource, HanoiYouthTheatre, HoanKiemHeritage, HoGuomOpera, LifeOfDaNang, VaranVietnam, YogaLabHanoi,
     category, collect_source, load_sources,
 )
 from test_trending import NOW, candidate
@@ -57,7 +57,7 @@ class WeeklyCoverage(unittest.TestCase):
             def links(self,soup,base):
                 return [base+'/one',base+'/two']
             def parse_many(self,*args):return []
-        config={'seeds':['https://example.com/food','https://example.com/culture']}
+        config: CollectionSource = {'seeds':['https://example.com/food','https://example.com/culture']}
         with patch.dict('trending.adapters.CLASSES',{'test':Adapter}):
             collect_source('test',config,None,NOW,2)
         self.assertEqual(fetched[2:],['https://example.com/food/one','https://example.com/culture/one'])
@@ -184,7 +184,7 @@ class WeeklyCoverage(unittest.TestCase):
         path = '/chuong-trinh-bieu-dien/st-petersburg-night-2088'
         title = 'ST PETERSBURG NIGHT'
 
-        def page(data, body=''):
+        def page(data: object, body: str | BeautifulSoup = '') -> BeautifulSoup:
             node = {'props': {'pageProps': {'data': data}}}
             return BeautifulSoup(f'<script id="__NEXT_DATA__">{json.dumps(node)}</script>{body}', 'html.parser')
 
@@ -230,6 +230,23 @@ class WeeklyCoverage(unittest.TestCase):
         adapter.enrich(broken, catalogue, Client(wrong_article=True), NOW)
         self.assertIn('unresolved_individual_sessions', broken.validate(NOW))
         self.assertEqual(broken.occurrences, [])
+
+        for slot in slots:
+            slot['isAvailFS'] = False
+        archived_catalogue = page({'items': [programme]}, catalogue)
+        archived_client = Mock()
+        archived_client.get.side_effect = [
+            FetchError('http_404'), archived_catalogue,
+        ]
+        after_show = NOW + timedelta(days=14)
+        rows, failures = collect_source(
+            'hoguomopera', adapter.config, archived_client, after_show,
+            extra_urls=[legacy], existing_only=True,
+        )
+        self.assertEqual(failures, [])
+        archived, = rows
+        self.assertIn('no_upcoming_occurrence', archived.validate(after_show))
+        self.assertEqual(archived_client.get.call_count, 2)
 
     def test_opera_holds_gala_when_verified_bookings_omit_an_announced_night(self):
         config = load_sources()['hoguomopera']
