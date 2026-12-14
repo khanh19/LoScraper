@@ -67,6 +67,35 @@ BEGIN
     END IF;
 END $$;
 
+-- A Top 10 import may already own evidence for the same branch. Report
+-- every conflict before inserting anything. The final view check still
+-- protects against eligibility changes or another writer during import.
+DO $existing_evidence$
+DECLARE
+    conflicts text;
+BEGIN
+    SELECT string_agg(format('%s #%s (%s)', s.slug, s.position, s.name), ', '
+                      ORDER BY s.slug, s.position)
+    INTO conflicts
+    FROM stops s
+    JOIN public.places p ON p.google_place_id = s.google_id
+    LEFT JOIN public.top_area_venue_evidence e ON e.place_id = p.id
+    LEFT JOIN reviewed_photos r USING (google_id)
+    WHERE p.city_id IS DISTINCT FROM s.city_id
+       OR e.revoked
+       OR (e.place_id IS NOT NULL AND CASE
+           WHEN r.google_id IS NULL THEN e.photo_provider IS DISTINCT FROM 'google_maps'
+           ELSE e.photo_provider IS DISTINCT FROM 'licensed'
+             OR e.photo_url IS DISTINCT FROM r.image_url
+             OR e.photo_credit IS DISTINCT FROM r.credit
+             OR e.photo_source_url IS DISTINCT FROM r.source_url
+       END);
+
+    IF conflicts IS NOT NULL THEN
+        RAISE EXCEPTION 'Review existing venue or photo evidence before importing: %', conflicts;
+    END IF;
+END $existing_evidence$;
+
 INSERT INTO public.places (city_id, google_place_id, source, name, address, venue_category)
 SELECT city_id, google_id, 'curated', name, address, venue_category FROM stops
 ON CONFLICT (google_place_id) DO NOTHING;
