@@ -133,9 +133,9 @@ mì Vĩnh Lợi** curated record into the new isolated preview, then replayed it
 website observation. No Google ID, rating, image, or opening hours were fabricated.
 The original preview was only read.
 
-![Unmocked Hanoi mobile feed](assets/reliability/hanoi-mobile.png)
+![Unmocked Hanoi mobile feed](https://github.com/khanh19/LoScraper/blob/e3f05993de9d1bc89cfd0959a5f74a18d74e70f9/docs/assets/reliability/hanoi-mobile.png?raw=true)
 
-![Unmocked Hanoi desktop feed](assets/reliability/hanoi-desktop.png)
+![Unmocked Hanoi desktop feed](https://github.com/khanh19/LoScraper/blob/e3f05993de9d1bc89cfd0959a5f74a18d74e70f9/docs/assets/reliability/hanoi-desktop.png?raw=true)
 
 Reproduce the discovery-only browser check with installed Chrome:
 

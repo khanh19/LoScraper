@@ -115,9 +115,9 @@ Validation on 2026-11-08:
 
 [Machine-readable results](evidence/multimodal-20261108/results.json) · [Browser results](evidence/multimodal-20261108/browser-results.json)
 
-![Hanoi mobile preview](evidence/multimodal-20261108/hanoi-mobile.png)
+![Hanoi mobile preview](https://github.com/khanh19/LoScraper/blob/e3f05993de9d1bc89cfd0959a5f74a18d74e70f9/docs/evidence/multimodal-20261108/hanoi-mobile.png?raw=true)
 
-![HCMC legitimate empty desktop feed](evidence/multimodal-20261108/hcmc-desktop.png)
+![HCMC legitimate empty desktop feed](https://github.com/khanh19/LoScraper/blob/e3f05993de9d1bc89cfd0959a5f74a18d74e70f9/docs/evidence/multimodal-20261108/hcmc-desktop.png?raw=true)
 
 ## What is still unproven
 
@@ -135,8 +135,8 @@ Preview: `http://localhost:8083/tabs/explore`, API `http://localhost:4101`. Coll
 
 ## Workflow visuals and recorded demonstration
 
-![Complete pipeline and technology stack](assets/workflows/whats-trending-tech-stack-workflow-20261108.png)
+![Complete pipeline and technology stack](https://github.com/khanh19/LoScraper/blob/e3f05993de9d1bc89cfd0959a5f74a18d74e70f9/docs/assets/workflows/whats-trending-tech-stack-workflow-20261108.png?raw=true)
 
-[Live collection walkthrough](demo.md) · [Minimal two-phase diagram](assets/workflows/whats-trending-minimal-workflow-20261108.png) · [Hand-drawn detailed diagram](assets/workflows/whats-trending-multimodal-workflow-20261108.png)
+[Live collection walkthrough](https://github.com/khanh19/LoScraper/blob/e3f05993de9d1bc89cfd0959a5f74a18d74e70f9/docs/demo.md) · [Minimal two-phase diagram](https://github.com/khanh19/LoScraper/blob/e3f05993de9d1bc89cfd0959a5f74a18d74e70f9/docs/assets/workflows/whats-trending-minimal-workflow-20261108.png) · [Hand-drawn detailed diagram](https://github.com/khanh19/LoScraper/blob/e3f05993de9d1bc89cfd0959a5f74a18d74e70f9/docs/assets/workflows/whats-trending-multimodal-workflow-20261108.png)
 
 The diagrams describe implementation and current gates, not successful social publication. Website adapters feed eligibility directly; AI extraction/judging is the social pilot path. PostgreSQL supplies the Encore API, which supplies the app. Operations/reporting are supporting services. Phone cards in diagrams are illustrative. The recorded demo uses actual website data; it does not establish improved social coverage.
