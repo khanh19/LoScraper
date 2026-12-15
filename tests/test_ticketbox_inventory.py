@@ -17,7 +17,7 @@ EXTRA = HOME + "workshop-26876"
 SOURCE: CollectionSource = {"hosts": ["ticketbox.vn"], "seeds": [HOME]}
 
 
-def showing(day: int, status: str) -> dict[str, str]:
+def showing(day: int, status: str) -> dict[str, object]:
     """Model one timed performance in the publisher response."""
     return {
         "startTime": f"2026-12-{day:02d}T12:00:00Z",
@@ -30,7 +30,7 @@ class TicketAvailability(unittest.TestCase):
     """A ticket state is not an organizer's cancellation notice."""
 
     def event(
-        self, *sessions: dict[str, str], status: str = "select_showing"
+        self, *sessions: dict[str, object], status: str = "select_showing"
     ) -> Candidate:
         client = Mock(spec=PublicClient)
         client.get.return_value = {
@@ -74,6 +74,30 @@ class TicketAvailability(unittest.TestCase):
                 self.assertEqual(event.occurrences, [])
                 self.assertIn(CONFIRMED_SCHEDULE_CONFLICT, event.reasons)
                 self.assertEqual(event.status, "active")
+
+    def test_season_pass_is_not_a_continuous_game_after_opening_day(self) -> None:
+        season = showing(14, "book_now")
+        season["endTime"] = showing(26, "book_now")["endTime"]
+        season["ticketTypes"] = [
+            {"name": "VÉ MÙA STANDARD"},
+            {"name": "Vé mùa Premium"},
+        ]
+        event = self.event(
+            season, showing(16, "book_now"), showing(26, "not_open_for_sale_yet")
+        )
+        self.assertEqual(
+            [slot.starts_at for slot in event.occurrences],
+            ["2026-12-16T12:00:00+00:00"],
+        )
+        held = self.event(season)
+        self.assertIn(CONFIRMED_SCHEDULE_CONFLICT, held.reasons)
+        self.assertEqual(held.status, "active")
+
+    def test_mixed_ticket_types_do_not_suppress_real_sessions(self) -> None:
+        weekend = showing(18, "book_now")
+        weekend["endTime"] = showing(20, "book_now")["endTime"]
+        weekend["ticketTypes"] = [{"name": "VÉ MÙA STANDARD"}, {"name": "Vé ngày"}]
+        self.assertEqual(len(self.event(weekend).occurrences), 1)
 
     def test_past_booking_does_not_mask_a_sold_out_future(self) -> None:
         event = self.event(showing(10, "book_now"), showing(16, "sold_out"))

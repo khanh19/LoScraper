@@ -294,27 +294,13 @@ class Ticketbox(Adapter):
             c.reasons.append("venue_city_conflict")
         if data.get("status") in self.UNAVAILABLE:
             return self._hold_unavailable(c)
-        sessions: list[Occurrence] = []
-        unavailable: set[tuple[str, str]] = set()
-        for row in data.get("showings") or []:
-            start, end = row.get("startTime"), row.get("endTime")
-            occurrence = iso_occurrence(start, end) if start and end else None
-            if not occurrence or row.get("status") in {"cancelled", "canceled", "postponed"}:
-                c.reasons.append("unresolved_individual_sessions")
-                return c
-            sessions.append(occurrence)
-            if row.get("status") in self.UNAVAILABLE:
-                unavailable.add((occurrence.starts_at, occurrence.ends_at))
-        if not sessions:
+        sessions = self._bookable_sessions(data.get("showings"), now)
+        if sessions is None:
             c.reasons.append("unresolved_individual_sessions")
             return c
-        # Detect aggregate booking windows before removing sold-out performances.
-        shows = self._exclude_multi_show_windows(sessions)
-        c.occurrences = [slot for slot in shows if (slot.starts_at, slot.ends_at) not in unavailable]
-        if unavailable and not any(
-            now is None or datetime.fromisoformat(slot.ends_at) > now for slot in c.occurrences
-        ):
+        if not sessions:
             return self._hold_unavailable(c)
+        c.occurrences = sessions
         if event_id == "23759":
             c.occurrences = self._van_mieu_tour_sessions(c.occurrences)
         if self._has_admission_windows(data, c.occurrences):
@@ -326,6 +312,44 @@ class Ticketbox(Adapter):
             c.category = next((categories[value] for value in (data.get("categoriesV2") or [])
                                if value in categories), "")
         return c
+
+    def _bookable_sessions(self, rows: object, now: datetime | None) -> list[Occurrence] | None:
+        """Separate incomplete evidence (None) from explicitly unavailable performances ([])."""
+        if not isinstance(rows, list) or not rows:
+            return None
+        sessions: list[Occurrence] = []
+        unavailable: set[tuple[str, str]] = set()
+        for row in rows:
+            if not isinstance(row, dict) or row.get("status") in {"cancelled", "canceled", "postponed"}:
+                return None
+            start, end = row.get("startTime"), row.get("endTime")
+            if not isinstance(start, str) or not isinstance(end, str) or not parse_time(end):
+                return None
+            occurrence = iso_occurrence(start, end)
+            if not occurrence:
+                return None
+            sessions.append(occurrence)
+            if row.get("status") in self.UNAVAILABLE or self._season_pass(occurrence, row.get("ticketTypes")):
+                unavailable.add((occurrence.starts_at, occurrence.ends_at))
+        # Detect aggregate booking windows before removing sold-out performances.
+        shows = self._exclude_multi_show_windows(sessions)
+        valid = [slot for slot in shows if (slot.starts_at, slot.ends_at) not in unavailable]
+        if unavailable and now and not any(datetime.fromisoformat(slot.ends_at) > now for slot in valid):
+            return []
+        return valid
+
+    @staticmethod
+    def _season_pass(slot: Occurrence, tickets: object) -> bool:
+        """A season ticket can start before the first remaining game in a tournament."""
+        duration = datetime.fromisoformat(slot.ends_at) - datetime.fromisoformat(slot.starts_at)
+        if duration <= timedelta(days=1) or not isinstance(tickets, list) or not tickets:
+            return False
+        return all(
+            isinstance(ticket, dict)
+            and isinstance(ticket.get("name"), str)
+            and re.match(r"^(ve mua|season pass)\b", folded(ticket["name"])) is not None
+            for ticket in tickets
+        )
 
     @staticmethod
     def _hold_unavailable(event: Candidate) -> Candidate:
@@ -396,11 +420,14 @@ class Ticketbox(Adapter):
         return False
 
     @staticmethod
-    def _exclude_multi_show_windows(sessions):
+    def _exclude_multi_show_windows(sessions: list[Occurrence]) -> list[Occurrence]:
         # An outer booking window can appear in the same list as real shows.
         # Require shorter shows to match both endpoints and leave a gap.
         day = timedelta(days=1)
-        periods = [(parse_time(slot.starts_at), parse_time(slot.ends_at), slot) for slot in sessions]
+        periods = [
+            (datetime.fromisoformat(slot.starts_at), datetime.fromisoformat(slot.ends_at), slot)
+            for slot in sessions
+        ]
         short = sorted({(start, end) for start, end, slot in periods
                         if slot.precision == 'time' and end - start <= day})
         verified = []
