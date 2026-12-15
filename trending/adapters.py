@@ -195,7 +195,33 @@ class Adapter:
 
 
 class Ticketbox(Adapter):
-    def public_listing_links(self, client, city_hint=None):
+    UNAVAILABLE = frozenset({"sold_out", "not_open_for_registration_yet", "not_open_for_sale_yet"})
+
+    def homepage_links(self, *, client: PublicClient, seed: str, known: Sequence[str]) -> list[str]:
+        """Spend spare detail reads on dated city cards, never on presale banners."""
+        page = client.get(seed, self.hosts, render=True)
+        seen = {urlsplit(link).path.rsplit("-", 1)[-1] for link in known}
+        additions: list[str] = []
+        for anchor in page.select("a[href]"):
+            label = anchor.get_text(" ", strip=True)
+            city_label, _, date_label = label.partition("•")
+            if not re.search(r"\d", date_label) or not city_from_address(city_label):
+                continue
+            try:
+                url = canonical(urljoin(seed, str(anchor["href"])))
+            except ValueError:
+                continue
+            parts = urlsplit(url)
+            if parts.hostname not in self.hosts or not re.fullmatch(self.link_pattern, parts.path):
+                continue
+            event_id = parts.path.rsplit("-", 1)[-1]
+            if event_id not in seen:
+                seen.add(event_id)
+                additions.append(url)
+        return additions
+
+    def public_listing_links(self, client: PublicClient, city_hint: str | None = None) -> list[str]:
+        """Use on-sale results first, leaving address verification to each detail page."""
         host = "api-v2.ticketbox.vn"
         url = f"https://{host}/gin/api/v2/discovery/onsale-sections/newly-on-sale"
         data = client.get(url, {host}, json_response=True).get("data")
@@ -266,18 +292,15 @@ class Ticketbox(Adapter):
             c.reasons.append("outside_supported_cities")
         elif (api_city := city_from_address(address)) and c.city_slug and api_city != c.city_slug:
             c.reasons.append("venue_city_conflict")
-        sessions = []
-        for row in data.get("showings") or []:
-            start, end = row.get("startTime"), row.get("endTime")
-            occurrence = iso_occurrence(start, end) if start and end else None
-            if not occurrence or row.get("status") in {"cancelled", "canceled", "postponed"}:
-                c.reasons.append("unresolved_individual_sessions")
-                return c
-            sessions.append(occurrence)
-        if not sessions:
+        if data.get("status") in self.UNAVAILABLE:
+            return self._hold_unavailable(c)
+        sessions = self._bookable_sessions(data.get("showings"), now)
+        if sessions is None:
             c.reasons.append("unresolved_individual_sessions")
             return c
-        c.occurrences = self._exclude_multi_show_windows(sessions)
+        if not sessions:
+            return self._hold_unavailable(c)
+        c.occurrences = sessions
         if event_id == "23759":
             c.occurrences = self._van_mieu_tour_sessions(c.occurrences)
         if self._has_admission_windows(data, c.occurrences):
@@ -289,6 +312,51 @@ class Ticketbox(Adapter):
             c.category = next((categories[value] for value in (data.get("categoriesV2") or [])
                                if value in categories), "")
         return c
+
+    def _bookable_sessions(self, rows: object, now: datetime | None) -> list[Occurrence] | None:
+        """Separate incomplete evidence (None) from explicitly unavailable performances ([])."""
+        if not isinstance(rows, list) or not rows:
+            return None
+        sessions: list[Occurrence] = []
+        unavailable: set[tuple[str, str]] = set()
+        for row in rows:
+            if not isinstance(row, dict) or row.get("status") in {"cancelled", "canceled", "postponed"}:
+                return None
+            start, end = row.get("startTime"), row.get("endTime")
+            if not isinstance(start, str) or not isinstance(end, str) or not parse_time(end):
+                return None
+            occurrence = iso_occurrence(start, end)
+            if not occurrence:
+                return None
+            sessions.append(occurrence)
+            if row.get("status") in self.UNAVAILABLE or self._season_pass(occurrence, row.get("ticketTypes")):
+                unavailable.add((occurrence.starts_at, occurrence.ends_at))
+        # Detect aggregate booking windows before removing sold-out performances.
+        shows = self._exclude_multi_show_windows(sessions)
+        valid = [slot for slot in shows if (slot.starts_at, slot.ends_at) not in unavailable]
+        if unavailable and now and not any(datetime.fromisoformat(slot.ends_at) > now for slot in valid):
+            return []
+        return valid
+
+    @staticmethod
+    def _season_pass(slot: Occurrence, tickets: object) -> bool:
+        """A season ticket can start before the first remaining game in a tournament."""
+        duration = datetime.fromisoformat(slot.ends_at) - datetime.fromisoformat(slot.starts_at)
+        if duration <= timedelta(days=1) or not isinstance(tickets, list) or not tickets:
+            return False
+        return all(
+            isinstance(ticket, dict)
+            and isinstance(ticket.get("name"), str)
+            and re.match(r"^(ve mua|season pass)\b", folded(ticket["name"])) is not None
+            for ticket in tickets
+        )
+
+    @staticmethod
+    def _hold_unavailable(event: Candidate) -> Candidate:
+        """Withhold a stale booking window until sales resume, without cancelling the event."""
+        event.occurrences = []
+        event.reasons.extend(("ticket_sales_unavailable", CONFIRMED_SCHEDULE_CONFLICT))
+        return event
 
     @staticmethod
     def _van_mieu_tour_sessions(sessions: list[Occurrence]) -> list[Occurrence]:
@@ -352,11 +420,14 @@ class Ticketbox(Adapter):
         return False
 
     @staticmethod
-    def _exclude_multi_show_windows(sessions):
+    def _exclude_multi_show_windows(sessions: list[Occurrence]) -> list[Occurrence]:
         # An outer booking window can appear in the same list as real shows.
         # Require shorter shows to match both endpoints and leave a gap.
         day = timedelta(days=1)
-        periods = [(parse_time(slot.starts_at), parse_time(slot.ends_at), slot) for slot in sessions]
+        periods = [
+            (datetime.fromisoformat(slot.starts_at), datetime.fromisoformat(slot.ends_at), slot)
+            for slot in sessions
+        ]
         short = sorted({(start, end) for start, end, slot in periods
                         if slot.precision == 'time' and end - start <= day})
         verified = []
@@ -1680,7 +1751,7 @@ class CollectionSource(TypedDict):
 def collect_source(
     slug: str,
     config: CollectionSource,
-    client: object,
+    client: PublicClient,
     now: datetime,
     limit: int = 12,
     extra_urls: Sequence[str] = (),
@@ -1699,14 +1770,19 @@ def collect_source(
     if not existing_only:
         links.extend(config.get('detail_pages', ()))
         links.extend(config.get('reviewed_detail_pages', ()))
-    if slug == 'ticketbox' and not existing_only:
+    if isinstance(adapter, Ticketbox) and not existing_only:
         heartbeat()
         try:
             public_links = adapter.public_listing_links(client)
             metrics['listing_pages'] += 1
             if public_links:
                 links.extend(public_links)
+                homepage = seeds[0] if seeds else None
                 seeds = []
+                if homepage and len(set(links)) < limit and client.browser_enabled:
+                    heartbeat()
+                    links.extend(adapter.homepage_links(client=client, seed=homepage, known=links))
+                    metrics["listing_pages"] += 1
         except Exception as exc:
             failures.append({'stage': 'listing', 'reason': fetch_failure_reason(exc)})
     if slug == 'lifeofdanang' and not existing_only:
