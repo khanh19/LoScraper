@@ -153,7 +153,35 @@ class ScheduleTests(unittest.TestCase):
                     result = subprocess.run(['bash', '-s'], input=recorder + script, env=env,
                                             capture_output=True, text=True)
                     self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertEqual(result.stdout.splitlines()[1:], ['scheduled pin ' + cmd for cmd in expected])
+                    checks = [*expected, "-m trending.coverage --require-city-coverage all"]
+                    self.assertEqual(result.stdout.splitlines()[1:], ["scheduled pin " + cmd for cmd in checks])
+
+    def test_full_run_respects_fatal_and_partial_refresh_outcomes(self) -> None:
+        """Only a partial source failure allows independent discovery to continue."""
+        workflow = Path(__file__).resolve().parents[1] / ".github/workflows/trending.yml"
+        step = workflow.read_text().split("- name: Collect and validate", 1)[1]
+        script = dedent(step.split("        run: |", 1)[1].split("\n      #", 1)[0])
+        recorder = """
+        python() {
+            echo "$*"
+            if [[ "$*" == *--refresh-existing* ]]; then return "$RECHECK"; fi
+            if [[ "$*" == *--require-city-coverage* ]]; then return "$COVERAGE"; fi
+            return 0
+        }
+        """
+        with TemporaryDirectory() as folder:
+            for recheck, coverage, expected in ((1, 0, 1), (2, 0, 2), (0, 1, 1)):
+                env = {
+                    "PATH": os.environ["PATH"], "EVENT_NAME": "schedule", "MODE": "full",
+                    "GITHUB_STEP_SUMMARY": str(Path(folder) / "summary"),
+                    "RECHECK": str(recheck), "COVERAGE": str(coverage), "INPUT_CITY": "hanoi",
+                }
+                result = subprocess.run(
+                    ["bash", "-s"], input=recorder + script, env=env, capture_output=True, text=True
+                )
+                self.assertEqual(result.returncode, expected, result.stderr)
+                self.assertEqual("--supplemental" in result.stdout, recheck != 1)
+                self.assertEqual("--require-city-coverage hanoi" in result.stdout, recheck != 1)
 
     def test_existing_checks_skip_listings_and_followup_discovery(self):
         config: CollectionSource = {'seeds':['https://example.com/list'],'hosts':['example.com']}

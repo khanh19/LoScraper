@@ -16,6 +16,19 @@ Slots before December 1 skip collection. Missing run metadata stops a scheduled
 job before collection. Manual dispatch remains available before then. Scheduled
 starts can be delayed by GitHub. [GitHub schedule behavior](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule) · [Workflow run metadata](https://docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run)
 
+## Interpreting a run
+
+* **Collection paused** means that the switch is off. No target was opened.
+* A successful read-only target check confirms connectivity and grants. An empty
+  feed can pass preflight so that a recovery import is still possible.
+* After a write, each requested city must have at least one eligible weekly or
+  planning item. This is an inventory check. Confirm actual events and photo
+  quality through Discover separately. Numerical coverage targets remain advisory.
+* A fatal recheck stops further discovery. A partial recheck allows independent
+  sources to run and keeps the run unsuccessful. Earlier per-item commits can
+  survive either outcome. Inspect receipts before retrying.
+* Keep scheduling paused until the two manual rehearsals and API checks below pass.
+
 ## What a recheck does
 
 `python -m trending --browser --write-db --refresh-existing`
