@@ -18,7 +18,7 @@ from trending.providers import bright_allowance, bright_preflight, serp_allowanc
 NOW = datetime(2026,11,7,12,tzinfo=timezone.utc)
 
 
-def candidate(kind='event', city='hanoi'):
+def candidate(kind: str = 'event', city: str = 'hanoi') -> Candidate:
     return Candidate('ticketbox','Ticketbox','https://ticketbox.vn/test-event-12345','Workshop thử nghiệm',kind,
         venue_name='Xưởng Mây',address='12 Tràng Tiền, Hà Nội',city_slug=city,category='workshop',
         published_at=NOW.isoformat(),verified_at=NOW.isoformat(),location_evidence='https://ticketbox.vn/test-event-12345',

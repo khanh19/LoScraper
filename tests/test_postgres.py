@@ -1,32 +1,59 @@
 """Real Postgres tests; run only against our dedicated disposable local database."""
-from argparse import Namespace
 import copy
+import os
+import re
+import unittest
+from argparse import Namespace
 from contextlib import redirect_stdout
 from datetime import datetime, timedelta
 from io import StringIO
-import os
 from pathlib import Path
-import re
-import unittest
+from typing import TypedDict
 from unittest.mock import Mock, patch
 from urllib.parse import urlsplit
 
-from bs4 import BeautifulSoup
 import psycopg
+from bs4 import BeautifulSoup
+from test_trending import NOW, candidate
 
-from trending.model import CONFIRMED_SCHEDULE_CONFLICT, Candidate, ICT, Occurrence
-from trending.coverage import collector_write_blocker, read_coverage
 from trending.__main__ import run
+from trending.coverage import collector_write_blocker, read_coverage
+from trending.model import CONFIRMED_SCHEDULE_CONFLICT, ICT, Candidate, Occurrence
+from trending.providers import BrightSocial, ProviderDisabled, SerpDiscovery
 from trending.store import Store
-from trending.providers import BrightSocial, SerpDiscovery, ProviderDisabled
-from test_trending import candidate, NOW
 
 URL=os.environ.get('TRENDING_TEST_DATABASE_URL')
 BACKEND=Path(os.environ.get('LO_BACKEND_ROOT','../LoAppBackend'))
 
 
+class FeedCard(TypedDict, total=False):
+    """Selected fields asserted against the JSON from the real Discover query."""
+
+    id: str
+    kind: str
+    timing_status: str
+    authority_type: str
+    description_vi: str
+    address: str
+    sources: list[dict[str, str]]
+    image_source: dict[str, str]
+    image_credit: dict[str, str] | None
+    image_url: str | None
+    next_occurrence: dict[str, str]
+    place_id: str | None
+    title_vi: str
+    venue_name: str
+    price_text: str | None
+    evidence_label: str
+    attention_label: str | None
+    independent_mentions: int
+
+
 @unittest.skipUnless(URL and BACKEND.exists(),'set TRENDING_TEST_DATABASE_URL for local Postgres integration tests')
 class Persistence(unittest.TestCase):
+    store: Store
+    sql: str
+
     @classmethod
     def setUpClass(cls):
         p=urlsplit(URL)
@@ -52,12 +79,19 @@ class Persistence(unittest.TestCase):
         self.store.db.execute('TRUNCATE discovery_leads,discovery_verified_venues,discovery_publisher_accounts,discovery_bookmarks,discovery_image_permissions,discovery_pilots,discovery_items,discovery_provider_jobs,discovery_ingestion_runs CASCADE')
         self.store.register('ticketbox','Ticketbox',True)
 
-    def feed(self,now=NOW,city='hanoi',kind='all',limit=10):
-        values=[now,city,kind,limit];args=[]
-        def sub(m): args.append(values[int(m[1])-1]);return '%s'
-        sql=re.sub(r'\$(\d)',sub,self.sql)
-        rows=self.store.db.execute(sql,args).fetchall()
-        return [list(row.values())[0] for row in rows]
+    def feed(
+        self, now: datetime = NOW, *, city: str = "hanoi", kind: str = "all", limit: int = 10
+    ) -> list[FeedCard]:
+        values = [now, city, kind, limit]
+        args: list[object] = []
+
+        def sub(match: re.Match[str]) -> str:
+            args.append(values[int(match[1]) - 1])
+            return "%s"
+
+        sql = re.sub(r"\$(\d)", sub, self.sql)
+        rows = self.store.db.execute(sql, args).fetchall()
+        return [next(iter(row.values())) for row in rows]
 
     def test_idle_transaction_guard_is_set_when_reconnecting(self):
         setting = 'idle_in_transaction_session_timeout'
@@ -445,9 +479,10 @@ class Persistence(unittest.TestCase):
         d.verified_at=(NOW+timedelta(minutes=1)).isoformat();d.image_url='https://ticketgo.vn/b.jpg'
         d.image_permission=permission('ticketgo',d.image_url)
         self.assertEqual(self.store.upsert(d,NOW),item_id)
-        row=self.feed()[0]
+        row = self.feed()[0]
+        observed = dict(row)
         for field in ['title_vi','description_vi','venue_name','address','price_text','image_url']:
-            self.assertEqual(row[field],d.payload()[field])
+            self.assertEqual(observed[field], d.payload()[field])
         self.assertEqual(row['image_source']['url'],d.source_url)
         self.assertEqual(row['sources'][0]['url'],d.source_url)
         from datetime import datetime
@@ -865,7 +900,7 @@ class Persistence(unittest.TestCase):
         event = candidate()
         event.image_url = "https://example.com/event.jpg"
         event.image_association_verified = True
-        permission = {
+        permission: dict[str, object] = {
             "id": "reviewed-event", "scope": "asset", "creator": "Organizer",
             "source_slug": event.source_slug, "image_url": event.image_url,
             "license_name": "test", "license_url": "https://example.com/license",
@@ -877,9 +912,11 @@ class Persistence(unittest.TestCase):
 
         authorize(event, NOW, [])
         self.store.upsert(event, NOW)
-        card, = self.feed()
+        (card,) = self.feed()
         self.assertEqual(card["image_url"], event.image_url)
-        self.assertEqual(card["image_credit"]["creator"], "Organizer")
+        credit = card["image_credit"]
+        assert credit is not None
+        self.assertEqual(credit["creator"], "Organizer")
 
         event.image_url = "https://example.com/different.jpg"
         self.store.upsert(event, NOW)
@@ -887,7 +924,11 @@ class Persistence(unittest.TestCase):
 
     def test_revoking_permission_hides_existing_image(self):
         c=candidate();c.image_url='https://example.com/image.jpg';c.image_permitted=True;c.image_association_verified=True
-        p=dict(id='permitted',scope='asset',source_slug=c.source_slug,image_url=c.image_url,creator='Publisher',license_name='test',license_url='https://example.com/license',evidence_url='https://example.com/permission',reviewed_at=NOW.isoformat())
+        p: dict[str, object] = {
+            "id": "permitted", "scope": "asset", "source_slug": c.source_slug, "image_url": c.image_url,
+            "creator": "Publisher", "license_name": "test", "license_url": "https://example.com/license",
+            "evidence_url": "https://example.com/permission", "reviewed_at": NOW.isoformat(),
+        }
         c.image_permission=p
         self.store.sync_image_permissions([p]);self.store.upsert(c,NOW)
         self.assertEqual(self.feed()[0]['image_url'],c.image_url)
