@@ -10,7 +10,7 @@ from textwrap import dedent
 from unittest.mock import patch, Mock
 from bs4 import BeautifulSoup
 from trending.schedule import FULL_CRON, REFRESH_CRON, scheduled_collection
-from trending.adapters import collect_source
+from trending.adapters import CollectionSource, collect_source
 from trending.store import Store
 from test_trending import candidate, NOW
 
@@ -156,7 +156,7 @@ class ScheduleTests(unittest.TestCase):
                     self.assertEqual(result.stdout.splitlines()[1:], ['scheduled pin ' + cmd for cmd in expected])
 
     def test_existing_checks_skip_listings_and_followup_discovery(self):
-        config={'seeds':['https://example.com/list'],'hosts':['example.com']}
+        config: CollectionSource = {'seeds':['https://example.com/list'],'hosts':['example.com']}
         adapter=Mock(spec=['fetch','parse_many','links'])
         adapter.fetch.return_value=BeautifulSoup('<article></article>','html.parser')
         adapter.parse_many.return_value=[candidate()]

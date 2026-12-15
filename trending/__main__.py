@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 from .adapters import CLASSES, collect_source, load_sources, supplemental_links
 from .http import PublicClient
-from .model import CITIES, CONFIRMED_SCHEDULE_CONFLICT, PUBLISHER_CONFIRMED_CANCELLATION
+from .model import CITIES, Candidate, CONFIRMED_SCHEDULE_CONFLICT, PUBLISHER_CONFIRMED_CANCELLATION
 from .providers import BrightSocial, ProviderDisabled, SerpDiscovery, post_platform, social_evidence
 from .store import DatabaseTargetError, Store
 from .progress import Progress
@@ -171,7 +171,7 @@ def run(args):
                     _, failures = collect_source(slug,config,client,now,200,selected_urls,
                         heartbeat=progress.collection_heartbeat,metrics=stats,existing_only=True,
                         on_candidate=recheck_candidate)
-                    candidates = ()
+                    candidates: list[Candidate] = []
                     if known - rechecked.keys():
                         failures.append({'stage':'refresh','reason':'existing_entry_not_recovered'})
                     if len(urls)>200: failures.append({'stage':'refresh','reason':'refresh_page_limit'})
