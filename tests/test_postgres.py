@@ -858,6 +858,33 @@ class Persistence(unittest.TestCase):
         self.assertEqual(self.store.db.execute("""SELECT sum(reserved_units) AS units
             FROM discovery_provider_jobs WHERE pilot_id=%s AND provider='brightdata'""", (pilot,)).fetchone()['units'], 3)
 
+    def test_refresh_rechecks_the_same_branch_photo_and_credit(self) -> None:
+        """Refreshing without a local grant must not discard a reviewed database grant."""
+        from trending.images import authorize
+
+        event = candidate()
+        event.image_url = "https://example.com/event.jpg"
+        event.image_association_verified = True
+        permission = {
+            "id": "reviewed-event", "scope": "asset", "creator": "Organizer",
+            "source_slug": event.source_slug, "image_url": event.image_url,
+            "license_name": "test", "license_url": "https://example.com/license",
+            "evidence_url": "https://example.com/review", "reviewed_at": NOW.isoformat(),
+        }
+        self.store.sync_image_permissions([permission])
+        authorize(event, NOW, [permission])
+        self.store.upsert(event, NOW)
+
+        authorize(event, NOW, [])
+        self.store.upsert(event, NOW)
+        card, = self.feed()
+        self.assertEqual(card["image_url"], event.image_url)
+        self.assertEqual(card["image_credit"]["creator"], "Organizer")
+
+        event.image_url = "https://example.com/different.jpg"
+        self.store.upsert(event, NOW)
+        self.assertIsNone(self.feed()[0]["image_url"])
+
     def test_revoking_permission_hides_existing_image(self):
         c=candidate();c.image_url='https://example.com/image.jpg';c.image_permitted=True;c.image_association_verified=True
         p=dict(id='permitted',scope='asset',source_slug=c.source_slug,image_url=c.image_url,creator='Publisher',license_name='test',license_url='https://example.com/license',evidence_url='https://example.com/permission',reviewed_at=NOW.isoformat())
