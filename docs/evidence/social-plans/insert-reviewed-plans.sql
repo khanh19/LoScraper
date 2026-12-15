@@ -67,8 +67,19 @@ BEGIN
     END IF;
 END $$;
 
--- A Top 10 import may already own evidence for the same branch. Report
--- every conflict before inserting anything. The final view check still
+-- Approval is specific to four shared branches in the December QA edition.
+-- Apply inside this transaction so any remaining conflict undoes the correction.
+\if :{?promote_reviewed_photos}
+  \if :promote_reviewed_photos
+    \if :require_licensed
+      \ir promote-reviewed-photos.sql
+    \else
+      DO $$ BEGIN RAISE EXCEPTION 'Photo correction requires a complete license register'; END $$;
+    \endif
+  \endif
+\endif
+
+-- Collect all remaining conflicts before creating Plans. The final view check
 -- protects against eligibility changes or another writer during import.
 DO $existing_evidence$
 DECLARE
