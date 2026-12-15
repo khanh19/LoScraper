@@ -48,6 +48,12 @@ The approved QA edition uses [twelve licensed branch photos](editorial-qa-photos
 | TP.HCM | Chợ Tân Định → Chợ Bàn Cờ → Như Lan → Bánh Mì Huỳnh Hoa |
 | Đà Nẵng | Chợ Cồn → Cộng Cà Phê → Khu ăn uống chợ Bắc Mỹ An → Bãi biển Phước Mỹ |
 
+On an empty database, rehearse the licensed Plans **before** importing the Top 10
+occasion lists. Both features share venue evidence. The occasion importer
+preserves licensed records. In reverse order, the Plan preflight names each
+conflicting stop before writing. Review the city, revocation and credit for
+each branch. Keep the existing record intact until the evidence is reconciled.
+
 The stop’s `activity_type` describes what the guest does there. The four market entries use `market` and the Phước Mỹ beach stop uses `beach`. Each also declares `venue_category: other` for the shared places table. The publisher preserves these separate values, so the app can translate the stop type without guessing from the name. For the local rehearsal above, use the QA manifest together with `-v require_licensed=true` and the QA photo register below.
 
 After Khanh approves the backend and rollout, deploy the reviewed SHA to **inbox-qa**. From this directory, connect using the QA publisher's private libpq service with verified TLS. Rehearse the complete transaction once before committing it.
