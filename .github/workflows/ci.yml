@@ -58,6 +58,7 @@ jobs:
         with:
           ref: ${{ inputs.review_commit || '' }}
           persist-credentials: false
+      - run: python3 -m py_compile scripts/release_check_event.py
       - name: Record the scraper revision under test
         run: |
           printf 'Scraper commit under test\n\n' >> "$GITHUB_STEP_SUMMARY"
