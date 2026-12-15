@@ -64,7 +64,7 @@ jobs:
           printf 'Scraper commit under test\n\n' >> "$GITHUB_STEP_SUMMARY"
           git rev-parse HEAD | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Install media test dependency
-        timeout-minutes: 4
+        timeout-minutes: 7
         shell: bash
         run: |
           if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; then
