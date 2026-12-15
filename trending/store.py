@@ -7,7 +7,7 @@ import re
 from uuid import uuid4
 
 import psycopg
-from psycopg.rows import dict_row
+from psycopg.rows import DictRow, dict_row
 from psycopg.types.json import Jsonb
 
 from .model import CONFIRMED_SCHEDULE_CONFLICT, Candidate, parse_time
@@ -102,14 +102,14 @@ class DatabaseTargetError(ValueError):
     pass
 
 
-def validate_expected_target(expected):
+def validate_expected_target(expected: str | None) -> None:
     if not expected:
         raise DatabaseTargetError('missing_database_target')
     if not re.fullmatch(r'[a-f0-9]{64}', expected):
         raise DatabaseTargetError('invalid_database_target')
 
 
-def database_target(db, expected=None):
+def database_target(db: psycopg.Connection[DictRow], expected: str | None = None) -> str:
     """Identify the connected endpoint and login without exposing connection values."""
     info = db.info
     identity = ['lo-discovery-target-v1', info.host.lower().rstrip('.'), info.port, info.dbname, info.user]
@@ -120,7 +120,7 @@ def database_target(db, expected=None):
 
 
 class Store:
-    def __init__(self, url, *, expected_target=None):
+    def __init__(self, url: str, *, expected_target: str | None = None) -> None:
         self.url = url
         self.expected_target = expected_target
         if expected_target is not None:
@@ -132,7 +132,7 @@ class Store:
             self.initial_reconnect = True
             self.db = self._connect()
 
-    def _connect(self):
+    def _connect(self) -> psycopg.Connection[DictRow]:
         db = psycopg.connect(self.url, connect_timeout=10, autocommit=True, row_factory=dict_row)
         try:
             if self.expected_target is not None:
@@ -148,7 +148,7 @@ class Store:
         self.db.close()
         self.db = self._connect()
 
-    def close(self):
+    def close(self) -> None:
         self.db.close()
 
     def register(self, slug, name, enabled, platform="web"):
@@ -274,14 +274,28 @@ class Store:
                  c.replaces_source_url, previous_identity, now, now))
             return result.rowcount == 1
 
-    def start_run(self, sources, cities, source='__run__', parent_id=None):
+    def start_run(
+        self,
+        sources: list[str],
+        cities: list[str],
+        source: str = "__run__",
+        parent_id: str | None = None,
+    ) -> str:
         run_id = str(uuid4())
         self.db.execute(RUN_INSERT,
             (run_id,source,cities[0] if len(cities)==1 else None,cities,sources,
              Jsonb({'parent_id':parent_id} if parent_id else {})))
         return run_id
 
-    def progress(self, run_id, accepted, rejected, failed, diagnostics, status='running'):
+    def progress(
+        self,
+        run_id: str,
+        accepted: int,
+        rejected: int,
+        failed: int,
+        diagnostics: dict[str, object],
+        status: str = "running",
+    ) -> None:
         self.db.execute(RUN_PROGRESS,
             (accepted,rejected,failed,Jsonb(diagnostics),status,status,run_id))
 
