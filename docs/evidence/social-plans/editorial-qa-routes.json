@@ -1,0 +1,170 @@
+{
+  "checked_at": "2026-12-07T03:57:34.035802+00:00",
+  "timezone": "Asia/Ho_Chi_Minh",
+  "plans": [
+    {
+      "city": "hanoi",
+      "slug": "lo-an-toi-pho-co",
+      "title_vi": "Một tối ăn quanh phố cổ",
+      "subtitle_vi": "Ăn xôi, ghé Giảng uống cà phê trứng, rồi đi ăn phở và bánh mì.",
+      "area": "Phố cổ Hà Nội",
+      "stops": [
+        {
+          "name": "Xôi Yến",
+          "address": "35B Nguyễn Hữu Huân",
+          "google_place_id": "ChIJr1GXTvWrNTERIJPx-PLlIJc",
+          "maps_url": "https://maps.google.com/?cid=10889956730703287072",
+          "time": "17:00",
+          "note_vi": "Chia nhau một phần xôi và dành bụng cho các điểm sau.",
+          "activity_type": "restaurant",
+          "source_url": "https://vt.tiktok.com/ZSpKsWs63/",
+          "matched_listing": "Xôi Yến, 35b P. Nguyễn Hữu Huân, Phố cổ Hà Nội, Hoàn Kiếm, Hà Nội 100000, Vietnam"
+        },
+        {
+          "name": "Café Giảng",
+          "address": "39 Nguyễn Hữu Huân",
+          "google_place_id": "ChIJXTOF7sCrNTERY3MOxYpAo_w",
+          "maps_url": "https://maps.google.com/?cid=18204465083517399907",
+          "time": "17:45",
+          "note_vi": "Ghé ngõ 39 Nguyễn Hữu Huân, nghỉ chân với một ly cà phê trứng.",
+          "activity_type": "cafe",
+          "source_url": "https://cafegiang.vn/",
+          "matched_listing": "Café Giảng, 39 P. Nguyễn Hữu Huân, Phố cổ Hà Nội, Hoàn Kiếm, Hà Nội, Vietnam"
+        },
+        {
+          "name": "Phở Gia Truyền",
+          "address": "49 Bát Đàn",
+          "google_place_id": "ChIJO7qN1b2rNTERi1n8m8ji4QU",
+          "maps_url": "https://maps.google.com/?cid=423869191187880331",
+          "time": "18:45",
+          "note_vi": "Gọi phở bò nước cho bữa tối trên phố Bát Đàn.",
+          "activity_type": "restaurant",
+          "source_url": "https://hanoigo.hanoi.gov.vn/en/restaurant/pho-gia-truyen",
+          "matched_listing": "Phở Gia Truyền Bát Đàn, 49 P. Bát Đàn, Phố cổ Hà Nội, Hoàn Kiếm, Hà Nội, Vietnam"
+        },
+        {
+          "name": "Bánh Mì 25",
+          "address": "25 Hàng Cá",
+          "google_place_id": "ChIJtRY3u3SrNTERs95UQ9jA--s",
+          "maps_url": "https://maps.google.com/?cid=17004396853142544051",
+          "time": "20:00",
+          "note_vi": "Ghé Hàng Cá mua bánh mì mang đi.",
+          "activity_type": "restaurant",
+          "source_url": "https://banhmi25.net/",
+          "matched_listing": "Banh Mi 25, 25 P. Hàng Cá, Phố cổ Hà Nội, Hoàn Kiếm, Hà Nội 100000, Vietnam"
+        }
+      ]
+    },
+    {
+      "city": "hcmc",
+      "slug": "lo-banh-mi-sai-gon",
+      "title_vi": "Bánh mì và chợ sáng Sài Gòn",
+      "subtitle_vi": "Dạo chợ Tân Định và chợ Bàn Cờ, rồi chia nhau bánh mì ở Như Lan và Huỳnh Hoa.",
+      "area": "Tân Định, Bàn Cờ và trung tâm Sài Gòn",
+      "stops": [
+        {
+          "name": "Chợ Tân Định",
+          "address": "314–336 Hai Bà Trưng",
+          "google_place_id": "ChIJvxShM80odTER8eFLlfwiq48",
+          "maps_url": "https://maps.google.com/?cid=10352406636673098225",
+          "time": "07:00",
+          "note_vi": "Dạo một vòng chợ và chọn món ăn sáng.",
+          "activity_type": "market",
+          "source_url": "https://tuoitre.vn/dulichtphcm/tan-man-ve-banh-mi-sai-gon-1074931.htm",
+          "matched_listing": "Tân Định Market, 314 - 336 Hai Bà Trưng, Tân Định, Hồ Chí Minh, Vietnam",
+          "venue_category": "other"
+        },
+        {
+          "name": "Chợ Bàn Cờ",
+          "address": "3 Bàn Cờ",
+          "google_place_id": "ChIJWdOzRgAvdTERw1Dvj-ZfEmY",
+          "maps_url": "https://maps.google.com/?cid=7355046585311383747",
+          "time": "08:45",
+          "note_vi": "Ghé các hàng ăn trong chợ Bàn Cờ.",
+          "activity_type": "market",
+          "source_url": "https://thanhnien.vn/dung-bo-lo-nhung-khu-pho-am-thuc-gia-binh-dan-o-tphcm-185250430192511111.htm",
+          "matched_listing": "Chợ Bàn Cờ, 3 Bàn Cờ, Hồ Chí Minh, Vietnam",
+          "venue_category": "other"
+        },
+        {
+          "name": "Bánh mì Như Lan",
+          "address": "64–68 Hàm Nghi",
+          "google_place_id": "ChIJtY00a0EvdTERjjc-PoasofA",
+          "maps_url": "https://maps.google.com/?cid=17339329732922980238",
+          "time": "10:15",
+          "note_vi": "Dừng ở tiệm Như Lan trên đường Hàm Nghi để ăn bánh mì.",
+          "activity_type": "restaurant",
+          "source_url": "https://nhulan.vn/lien-he.html",
+          "matched_listing": "Bánh Mì Như Lan, 68 Hàm Nghi, Sài Gòn, Hồ Chí Minh 700000, Vietnam"
+        },
+        {
+          "name": "Bánh Mì Huỳnh Hoa",
+          "address": "26 Lê Thị Riêng",
+          "google_place_id": "ChIJ9bBIK5ovdTERXOUNNEW8YGo",
+          "maps_url": "https://maps.google.com/?cid=7665333571196675420",
+          "time": "12:00",
+          "note_vi": "Chia nhau một ổ bánh mì ở Huỳnh Hoa.",
+          "activity_type": "restaurant",
+          "source_url": "https://www.youtube.com/watch?v=sXgDc3q-YMw",
+          "matched_listing": "Bánh Mì Huynh Hoa - Lê Thị Riêng, 26 Lê Thị Riêng, Bến Thành, Hồ Chí Minh, Vietnam"
+        }
+      ]
+    },
+    {
+      "city": "danang",
+      "slug": "lo-bun-ca-ca-phe-kem-bo",
+      "title_vi": "Ăn ở chợ, uống cà phê và ghé biển",
+      "subtitle_vi": "Ghé chợ Cồn, uống cà phê bên sông Hàn, ăn quà ở chợ Bắc Mỹ An rồi ra biển Phước Mỹ.",
+      "area": "Hải Châu, Bắc Mỹ An và Phước Mỹ",
+      "stops": [
+        {
+          "name": "Chợ Cồn",
+          "address": "Lối Hùng Vương, Chợ Cồn",
+          "google_place_id": "ChIJu6FQjzUYQjER39TMpgQVRUs",
+          "maps_url": "https://maps.google.com/?cid=5423764435960124639",
+          "time": "10:30",
+          "note_vi": "Ghé khu ăn uống trong chợ cho bữa sáng muộn.",
+          "activity_type": "market",
+          "source_url": "https://danangfantasticity.com/en/summary-of-famous-food-markets-in-danang",
+          "matched_listing": "Con Market, 90 Hùng Vương, Hải Châu, Đà Nẵng 550000, Vietnam",
+          "venue_category": "other"
+        },
+        {
+          "name": "Cộng Cà Phê",
+          "address": "96–98 Bạch Đằng",
+          "google_place_id": "ChIJi0bpGjIYQjERRodYRF89PH8",
+          "maps_url": "https://maps.google.com/?cid=9168270420797327174",
+          "time": "11:45",
+          "note_vi": "Nghỉ chân ở quán Cộng trên đường Bạch Đằng.",
+          "activity_type": "cafe",
+          "source_url": "https://congcaphe.com/store-detail/da-nang/469/cong-ca-phe-bach-dang",
+          "matched_listing": "Cộng Cà Phê, 98-96 Bạch Đằng, Hải Châu, Đà Nẵng 550000, Vietnam"
+        },
+        {
+          "name": "Khu ăn uống chợ Bắc Mỹ An",
+          "address": "Chợ Bắc Mỹ An, 14 Mỹ Đa Đông 3",
+          "google_place_id": "ChIJZaruXQAXQjERNBh-TXqDIlY",
+          "maps_url": "https://maps.google.com/?cid=6206667797779322932",
+          "time": "13:15",
+          "note_vi": "Ghé khu ăn uống trong chợ, thử bánh nậm nếu còn.",
+          "activity_type": "market",
+          "source_url": "https://www.flickr.com/photos/25338288@N05/15742706063/",
+          "matched_listing": "Chợ bắc mỹ an, 14 Mỹ Đa Đông 3, Ngũ Hành Sơn, Đà Nẵng 550000, Vietnam",
+          "venue_category": "other"
+        },
+        {
+          "name": "Bãi biển Phước Mỹ",
+          "address": "Bờ biển gần cuối đường Phạm Văn Đồng",
+          "google_place_id": "ChIJM4tzmYUXQjERs2IXaVijCPI",
+          "maps_url": "https://maps.google.com/?cid=17440369157107835571",
+          "time": "14:45",
+          "note_vi": "Mang món ăn nhẹ ra bờ biển, gần cuối đường Phạm Văn Đồng.",
+          "activity_type": "beach",
+          "source_url": "https://visitdanang.travel/vi/bai-bien-pham-van-dong",
+          "matched_listing": "Bãi tắm Phạm Văn Đồng, Da Nang, Vietnam",
+          "venue_category": "other"
+        }
+      ]
+    }
+  ]
+}
