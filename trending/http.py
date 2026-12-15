@@ -8,12 +8,16 @@ import os
 import re
 import socket
 import time
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit, urlunsplit
 
 import requests
 from bs4 import BeautifulSoup
 
 from .model import ICT, canonical
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Page
 
 TRANSIENT_FETCH_FAILURES = {
     'http_408', 'http_429', 'http_500', 'http_502', 'http_503', 'http_504',
@@ -207,6 +211,17 @@ class PublicClient:
         finally:
             page.close()
 
+    @staticmethod
+    def _wait_for_content(page: Page, url: str) -> None:
+        """Wait for publisher content that arrives after the page shell."""
+        target = urlsplit(url)
+        if target.hostname == "ticketbox.vn" and target.path in ("", "/"):
+            page.wait_for_selector('a[href]:has-text("•")', state="attached", timeout=15000)
+            return
+        # VnExpress food listings use title-news headings, not h1/main.
+        page.wait_for_selector("h1,main,h2.title-news,h3.title-news,.title_news,.fck_detail", timeout=15000)
+        page.wait_for_timeout(1500)
+
     def _render(self, url, allowed_hosts):
         page = self._new_browser_page()
 
@@ -227,10 +242,7 @@ class PublicClient:
             response = page.goto(url, wait_until="domcontentloaded", timeout=40000)
             if response is None or response.status != 200:
                 raise FetchError(f"http_{response.status}" if response else "no_response")
-            # VnExpress food listings use title-news headings, not h1/main.
-            page.wait_for_selector("h1,main,h2.title-news,h3.title-news,.title_news,.fck_detail", timeout=15000)
-            # Public hydrated event schedules may arrive after the shell.
-            page.wait_for_timeout(1500)
+            self._wait_for_content(page, url)
             content = page.content()
             if len(content) > 4_000_000:
                 raise FetchError("page_too_large")

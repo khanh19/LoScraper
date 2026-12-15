@@ -139,3 +139,13 @@ class ListingBudget(unittest.TestCase):
             _, failures = collect_source("ticketbox", SOURCE, client, NOW)
         self.assertEqual(failures, [{"stage": "listing", "reason": "http_503"}])
         fetch.assert_called_once_with(client, PRIMARY)
+
+    def test_render_waits_for_card_metadata_instead_of_the_empty_shell(self) -> None:
+        page = Mock()
+        PublicClient._wait_for_content(page, HOME)
+        page.wait_for_selector.assert_called_once_with(
+            'a[href]:has-text("•")', state="attached", timeout=15000
+        )
+        page.wait_for_selector.reset_mock()
+        PublicClient._wait_for_content(page, PRIMARY)
+        self.assertIn("main", page.wait_for_selector.call_args.args[0])
