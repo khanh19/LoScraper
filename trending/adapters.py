@@ -3,15 +3,16 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from datetime import date, datetime, time, timedelta
 from itertools import zip_longest
 from pathlib import Path
 from typing import NotRequired, TypedDict
 from urllib.parse import urljoin, urlsplit
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Tag
 
+from trending.calendar_queue import CalendarQueue
 from .dates import MONTHS, iso_occurrence, plain, schedule_occurrences, ticketbox_sessions, weekly
 from .http import FetchError, PublicClient, fetch_failure_reason
 from .model import (
@@ -46,7 +47,8 @@ def meta(soup, key):
     return node.get("content", "") if node else ""
 
 
-def category(text):
+def category(text: str) -> str:
+    """Keep common Vietnamese and English event labels in the same category."""
     value = folded(text)
     if re.search(
         r"\b(?:giai chay|marathon|bong ro|bong da|the thao|watch party|pickleball|quan vot|co vua"
@@ -62,7 +64,7 @@ def category(text):
         ("restaurant", r'\b(?:quan an|nha hang|am thuc|restaurants?|eatery|quan pho|quan bun|banh mi|bot chien|banh cuon|buffet)\b'),
         ("nightlife", r'club|nightlife|night club'),
         ("bar", r'\bbar\b|cocktail|beer|bia'),
-        ("music", r'concert|nhac|music|live show|birthday show|dj|jazz'),
+        ("music", r'concert|nhac|music|\blive ?show\b|birthday show|dj|jazz'),
         ("culture", r'trien lam|exhibition|gallery|bao tang|museum|film|phim|nha hat|theater|le hoi|festival|phong doc|thap sang cay thong|nghe thuat|trung bay|kich thieu nhi|\b(?:san khau kich|vo kich|kich noi|ballet)\b|dance|ecstatic'),
         ("experience", r'trai nghiem|experience|walking tour|city tour|tham quan|fanmeeting')]:
         if re.search(pattern, value):
@@ -91,14 +93,20 @@ class Adapter:
         self.slug, self.config = slug, config
         self.hosts = set(config["hosts"])
 
-    def links(self, soup, base):
+    def _detail_url(self, card: Tag, base: str) -> str | None:
+        try:
+            target = canonical(urljoin(base, str(card["href"])))
+        except ValueError:
+            return None
+        parts = urlsplit(target)
+        return target if parts.hostname in self.hosts and re.search(self.link_pattern, parts.path) else None
+
+    def links(self, soup: Tag, base: str) -> Iterator[str]:
+        """Yield each allowed detail URL once in publisher order."""
         seen = set()
-        for a in soup.select('a[href]'):
-            try:
-                url = canonical(urljoin(base, a["href"]))
-            except ValueError:
-                continue
-            if urlsplit(url).hostname in self.hosts and re.search(self.link_pattern, urlsplit(url).path) and url not in seen:
+        for card in soup.select('a[href]'):
+            url = self._detail_url(card, base)
+            if url and url not in seen:
                 seen.add(url)
                 yield url
 
@@ -408,6 +416,14 @@ class Grapevine(Adapter):
     content_selector = ".td-post-text-content"
     link_pattern = r"/(?:vi/)?20\d{2}/\d{2}/[^/]+/?$"
 
+    def links(self, soup: Tag, base: str) -> Iterator[str]:
+        """Read the publisher's city tabs before older open calls consume the budget."""
+        links: list[str] = []
+        for tab in soup.select(".tabcontents .wpb_tab"):
+            links.extend(super().links(tab, base))
+        links.extend(super().links(soup, base))
+        return iter(dict.fromkeys(links))
+
     def fetch(self, client, url):
         try:
             return super().fetch(client, url)
@@ -584,7 +600,7 @@ class Nightlife(Adapter):
         # entire paragraph does not start with Address. Use explicit lines only.
         addresses = set()
         for line in body.get_text('\n', strip=True).splitlines():
-            if re.match(r'^Address\s*:', line, re.I):
+            if re.match(r'^(?:→\s*)?Address\s*:', line, re.I):
                 address = line.split(':', 1)[-1].strip()
                 if city_from_address(address):
                     addresses.add(address)
@@ -632,13 +648,15 @@ class LifeOfDaNang(Adapter):
     content_selector = 'main'
     link_pattern = r'^/(?:vi/)?(?:danang/[^/]+|weekly(?:/[^/]+)?)$'
 
-    def links(self,soup,base):
-        links=list(super().links(soup.select_one('main') or soup,base))
+    def links(self, soup: Tag, base: str) -> Iterator[str]:
+        """Retain the weekly page itself because its entries also contain event details."""
+        links = list(super().links(soup.select_one('main') or soup, base))
         if urlsplit(base).path.rstrip('/') in {'/weekly','/vi/weekly'}:
-            links.insert(0,base)
+            links.insert(0, base)
         return iter(dict.fromkeys(links))
 
-    def calendar_seeds(self, now):
+    def calendar_seeds(self, now: datetime) -> Iterator[str]:
+        """The 30-day window can span up to three calendar months."""
         today = now.astimezone(ICT).date()
         end = today + timedelta(days=30)
         month = today.replace(day=1)
@@ -646,16 +664,25 @@ class LifeOfDaNang(Adapter):
             yield f'https://lifeofdanang.com/vi/danang/thang/{month:%Y-%m}'
             month = (month + timedelta(days=32)).replace(day=1)
 
-    def calendar_links(self, soup, url, now):
+    def calendar_links(self, soup: BeautifulSoup, url: str, now: datetime) -> list[str] | None:
+        """Return one month in budget order for a standalone calendar inspection."""
+        queue = CalendarQueue()
+        if self.queue_calendar(soup=soup, url=url, now=now, queue=queue):
+            return queue.ordered([])
+        return None
+
+    def queue_calendar(
+        self, *, soup: BeautifulSoup, url: str, now: datetime, queue: CalendarQueue,
+    ) -> bool:
+        """Classify dated cards across months before applying the shared page cap."""
         match = re.fullmatch(r'/vi/danang/thang/(\d{4})-(\d{2})/?', urlsplit(url).path)
         if not match:
-            return None
+            return False
         year, month = map(int, match.groups())
         today = now.astimezone(ICT).date()
-        week, planning, other = [], [], []
         found_calendar = False
         for section in soup.select('main section:has(> h2)'):
-            heading = folded(section.find('h2', recursive=False).get_text(' ', strip=True))
+            heading = folded(section.select(':scope > h2')[0].get_text(' ', strip=True))
             day_match = re.fullmatch(r'(?:thu \w+|chu nhat) (\d{1,2}) thang (\d{1,2})', heading)
             if day_match and int(day_match[2]) == month:
                 try:
@@ -666,14 +693,13 @@ class LifeOfDaNang(Adapter):
                 days = (day - today).days
                 if days > 30:
                     continue
-                bucket = other if days < 0 else week if days < 7 else planning
-                bucket.extend(self.links(section, url))
+                for card in section.select('a[href]'):
+                    detail = self._detail_url(card, url)
+                    if detail:
+                        queue.add(days=days, url=detail, label=card.get_text(' ', strip=True))
             elif heading.startswith('hang tuan trong thang'):
-                other.extend(self.links(section, url))
-        if not found_calendar:
-            return None
-        ordered = [link for pair in zip_longest(week, planning) for link in pair if link]
-        return list(dict.fromkeys(ordered + other))
+                queue.archive.extend(self.links(section, url))
+        return found_calendar
 
     def parse_many(self,soup,url,now):
         if urlsplit(url).path.rstrip('/') in {'/weekly','/vi/weekly'}:
@@ -1671,6 +1697,7 @@ class CollectionSource(TypedDict):
     """Configuration fields used by the source collection loop."""
 
     seeds: list[str]
+    name: NotRequired[str]
     hosts: NotRequired[list[str]]
     detail_pages: NotRequired[list[str]]
     reviewed_detail_pages: NotRequired[list[str]]
@@ -1709,7 +1736,9 @@ def collect_source(
                 seeds = []
         except Exception as exc:
             failures.append({'stage': 'listing', 'reason': fetch_failure_reason(exc)})
-    if slug == 'lifeofdanang' and not existing_only:
+    calendar = None
+    if isinstance(adapter, LifeOfDaNang) and not existing_only:
+        calendar = CalendarQueue()
         seeds = [*adapter.calendar_seeds(now), *seeds]
     seed_groups = []
     archive_only = slug == 'hoguomopera' and bool(seeds)
@@ -1718,14 +1747,19 @@ def collect_source(
         try:
             listing=adapter.fetch(client,seed)
             metrics['listing_pages']+=1
-            ordered = (adapter.calendar_links(listing, seed, now)
-                       if slug in {'lifeofdanang', 'hoguomopera'} else None)
+            if (
+                isinstance(adapter, LifeOfDaNang)
+                and calendar is not None
+                and adapter.queue_calendar(soup=listing, url=seed, now=now, queue=calendar)
+            ):
+                continue
+            ordered = adapter.calendar_links(listing, seed, now) if slug == 'hoguomopera' else None
             archive_only = archive_only and ordered == []
             if ordered is None:
                 ordered = list(adapter.links(listing, seed))
                 if slug != 'danangfantasticity':
                     # Dated listing entries first; undated links retain publisher order.
-                    dated = []
+                    dated: list[str] = []
                     for node in listing.select('article:has(time), [data-published]'):
                         dated.extend(adapter.links(node, seed))
                         parent = node.find_parent('a', href=True)
@@ -1741,7 +1775,9 @@ def collect_source(
         except Exception as exc:
             failures.append({"stage": "listing", "reason": fetch_failure_reason(exc)})
         heartbeat()
-    if len(seed_groups)>1 and slug!='danangfantasticity' and not existing_only:
+    if calendar is not None:
+        links = list(extra_urls) + calendar.ordered(links)
+    elif len(seed_groups)>1 and slug!='danangfantasticity' and not existing_only:
         # Give category listings a share of the bounded detail-page budget.
         # Homepage ordering must not consume every slot before sports/workshops.
         links = list(extra_urls) + [u for row in zip_longest(*seed_groups) for u in row if u]
