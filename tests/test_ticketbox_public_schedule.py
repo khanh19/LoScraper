@@ -12,7 +12,14 @@ class TicketboxPublicSchedule(unittest.TestCase):
         self.candidate = Candidate("ticketbox", "Ticketbox", "https://ticketbox.vn/workshop-23330", "Art", "event")
         self.client = Mock()
 
-    def enrich(self, rows, event_id=23330, status=None, **fields):
+    def enrich(
+        self,
+        rows: list[dict[str, str]],
+        event_id: int = 23330,
+        status: str | None = None,
+        **fields: object,
+    ) -> Candidate:
+        """Provide the publisher's event response without a network request."""
         self.client.get.return_value = {"data": {"result": {
             "id": event_id, "status": status, "showings": rows, "categoriesV2": ["seminarsworkshops"], **fields
         }}}
@@ -25,6 +32,36 @@ class TicketboxPublicSchedule(unittest.TestCase):
         self.assertEqual(len(candidate.occurrences), 2)
         self.assertEqual(candidate.occurrences[0].ends_at, "2026-11-22T04:30:00+00:00")
         self.assertEqual(candidate.category, "workshop")
+
+    def test_van_mieu_uses_the_organizer_start_and_keeps_each_ticket_date(self) -> None:
+        self.candidate.source_url = "https://ticketbox.vn/tour-dem-van-mieu-23759"
+        rows = [
+            {"startTime": f"2026-12-{day}T11:30:00Z", "endTime": f"2026-12-{day}T14:30:00Z"}
+            for day in ("09", "12", "13")
+        ]
+        rows.append({"startTime": "2026-12-09T19:00:00+07:00", "endTime": "2026-12-09T21:30:00+07:00"})
+        candidate = self.enrich(rows, 23759)
+        self.assertEqual(
+            [(slot.starts_at, slot.ends_at) for slot in candidate.occurrences],
+            [(f"2026-12-{day}T12:00:00+00:00", f"2026-12-{day}T14:30:00+00:00") for day in ("09", "12", "13")],
+        )
+
+    def test_van_mieu_leaves_other_sessions_and_publisher_status_intact(self) -> None:
+        self.candidate.source_url = "https://ticketbox.vn/tour-dem-van-mieu-23759"
+        rows = [{"startTime": "2026-12-10T11:30:00Z", "endTime": "2026-12-10T14:30:00Z"}]
+        self.assertEqual(self.enrich(rows, 23759).occurrences[0].starts_at, "2026-12-10T11:30:00+00:00")
+        rows = [{"startTime": "2026-12-12T11:30:00Z", "endTime": "2026-12-12T13:30:00Z"}]
+        self.assertEqual(self.enrich(rows, 23759).occurrences[0].ends_at, "2026-12-12T13:30:00+00:00")
+        self.assertEqual(self.enrich(rows, 23759, "cancelled").status, "cancelled")
+
+    def test_rose_workshop_is_unaffected_by_the_van_mieu_rule(self) -> None:
+        self.candidate.source_url = (
+            "https://ticketbox.vn/paint-stitch-workshop-rosy-little-things-from-the-fairy-tale-garden-series-26802"
+        )
+        rows = [{"startTime": "2026-12-12T07:00:00Z", "endTime": "2026-12-12T10:00:00Z"}]
+        self.assertEqual(self.enrich(rows, 26802).occurrences[0].starts_at, "2026-12-12T07:00:00+00:00")
+        evening = [{"startTime": "2026-12-12T11:30:00Z", "endTime": "2026-12-12T14:30:00Z"}]
+        self.assertEqual(self.enrich(evening, 26802).occurrences[0].starts_at, "2026-12-12T11:30:00+00:00")
 
     def test_multi_day_booking_window_is_not_a_fifth_fashion_show(self):
         def row(start, end):
@@ -49,11 +86,14 @@ class TicketboxPublicSchedule(unittest.TestCase):
         self.assertEqual(len(self.enrich(rows).occurrences), 3)
 
     def test_daily_pass_windows_are_held_when_activities_have_separate_start_times(self):
-        fields = {'categoriesV2': ['attractionsexperiences'], 'description': (
-            '<strong>Giờ hoạt động của công viên:</strong> 09:00 – 20:00. '
-            'Hãy kiểm tra thời điểm bắt đầu trải nghiệm trên bảng thông báo điện tử.')}
-        candidate = self.enrich([{'startTime': '2026-11-24T17:00:00Z',
-                                  'endTime': '2026-11-25T16:59:00Z'}], **fields)
+        candidate = self.enrich(
+            [{"startTime": "2026-11-24T17:00:00Z", "endTime": "2026-11-25T16:59:00Z"}],
+            categoriesV2=["attractionsexperiences"],
+            description=(
+                "<strong>Giờ hoạt động của công viên:</strong> 09:00 – 20:00. "
+                "Hãy kiểm tra thời điểm bắt đầu trải nghiệm trên bảng thông báo điện tử."
+            ),
+        )
         self.assertEqual(candidate.occurrences, [])
         self.assertIn('unresolved_admission_session_times', candidate.reasons)
         self.assertIn(CONFIRMED_SCHEDULE_CONFLICT, candidate.reasons)
