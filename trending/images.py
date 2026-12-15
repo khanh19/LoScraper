@@ -12,17 +12,26 @@ PERMISSION_MANIFEST = "image_permissions.json"
 
 
 def permissions(now: datetime) -> list[dict[str, object]]:
-    """Keep the reviewed manifest as the source of truth for stored policies."""
+    """Load explicit grants and withdrawals without inferring policy from omissions."""
     manifest = Path(__file__).with_name(PERMISSION_MANIFEST)
     decoded: object = json.loads(manifest.read_text())
     if not isinstance(decoded, list):
         raise TypeError("invalid_image_permission")
 
     records: list[dict[str, object]] = []
+    seen: set[str] = set()
     for row in decoded:
         if not isinstance(row, dict):
             raise TypeError("invalid_image_permission")
         record: dict[str, object] = row
+        permission_id = record.get("id")
+        if not isinstance(permission_id, str) or not permission_id.strip():
+            raise ValueError("invalid_image_permission_id")
+        if permission_id in seen:
+            raise ValueError("duplicate_image_permission_id")
+        if not isinstance(record.get("revoked", False), bool):
+            raise TypeError("invalid_image_permission_revocation")
+        seen.add(permission_id)
         _validate_record(record, now)
         records.append(record)
     return records
