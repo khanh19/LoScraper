@@ -13,6 +13,7 @@ from urllib.parse import urljoin, urlsplit
 from bs4 import BeautifulSoup, Tag
 
 from trending.calendar_queue import CalendarQueue
+from trending.danang_hours import daily_sessions
 from .dates import MONTHS, iso_occurrence, plain, schedule_occurrences, ticketbox_sessions, weekly
 from .http import FetchError, PublicClient, fetch_failure_reason
 from .model import (
@@ -713,6 +714,14 @@ class LifeOfDaNang(Adapter):
         if events and all(e.get('name')==events[0].get('name') and e.get('location')==events[0].get('location') for e in events):
             c.occurrences=[o for e in events if (o:=iso_occurrence(str(e.get('startDate','')),e.get('endDate')))]
             split_sessions = self._visible_daily_sessions(soup, c.occurrences)
+            if split_sessions is None and len(events) == 1:
+                event = events[0]
+                split_sessions = daily_sessions(
+                    soup=soup,
+                    description=str(event.get("description") or ""),
+                    start=str(event.get("startDate") or ""),
+                    end=str(event.get("endDate") or ""),
+                )
             if split_sessions == [] or self._visible_starts_conflict(soup, c.occurrences):
                 c.reasons.append(CONFIRMED_SCHEDULE_CONFLICT)
             elif split_sessions and c.status == 'active' and len(c.occurrences) == len(events) and all(
