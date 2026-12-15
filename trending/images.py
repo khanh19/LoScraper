@@ -81,7 +81,12 @@ def authorize(
         if not reviewed_at or reviewed_at > now:
             continue
 
-        scope = record["scope"]
+        if "expires_at" in record:
+            expires_at = parse_time(record["expires_at"])
+            if expires_at is None or expires_at <= now:
+                continue
+
+        scope = record.get("scope")
         matches_asset = scope == "asset" and record.get("image_url") == image_url
         matches_host = (
             scope == "publisher"

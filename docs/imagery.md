@@ -18,7 +18,12 @@ not withdraw it. To withdraw an image, retain the complete reviewed record
 with `revoked: true` and sync it. The API then hides the linked image.
 A retired ID cannot be reused. A new approval needs a fresh ID and review.
 A refreshed observation still needs its own verified image association and
-applicable permission. Never infer approval from an older photo. The API joins the selected website observation's
+applicable permission. When the local manifest omits a grant, the writer checks
+the database policy already linked to that observation. The event identity, source
+URL, entry key, exact image URL and verified association must still match. A changed
+asset or moved page requires a fresh match. An optional `expires_at` must be a valid
+future timestamp for the writer to authorize the image. Withdraw the grant explicitly
+to remove images from stored cards immediately. The API joins the selected website observation's
 permission, not a supporting social post. Optional `image_credit` fields are
 additive; older clients keep their existing fields.
 

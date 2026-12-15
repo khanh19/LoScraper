@@ -5,7 +5,8 @@ import unittest
 from datetime import UTC, datetime
 from unittest.mock import patch
 
-from trending.images import permissions
+from trending.images import authorize, permissions
+from trending.model import Candidate
 
 NOW = datetime(2026, 11, 1, tzinfo=UTC)
 GRANT = {
@@ -28,7 +29,9 @@ class PermissionManifest(unittest.TestCase):
                 raw = json.dumps([{**GRANT, "revoked": value}])
                 with (
                     patch("pathlib.Path.read_text", return_value=raw),
-                    self.assertRaisesRegex(TypeError, "invalid_image_permission_revocation"),
+                    self.assertRaisesRegex(
+                        TypeError, "invalid_image_permission_revocation"
+                    ),
                 ):
                     permissions(NOW)
 
@@ -40,3 +43,20 @@ class PermissionManifest(unittest.TestCase):
                 self.assertRaisesRegex(ValueError, "duplicate_image_permission_id"),
             ):
                 permissions(NOW)
+
+    def test_expired_or_invalid_approval_cannot_reauthorize_an_image(self) -> None:
+        """The expiry instant is exclusive even when the image URL still matches."""
+        event = Candidate(
+            "ticketbox",
+            "Ticketbox",
+            "https://example.org/event",
+            "Show",
+            "event",
+            image_url="https://example.org/event.jpg",
+            image_association_verified=True,
+        )
+        for expiry in (NOW.isoformat(), "unknown", None):
+            with self.subTest(expiry=expiry):
+                authorize(event, NOW, [{**GRANT, "expires_at": expiry}])
+                self.assertFalse(event.image_permitted)
+                self.assertIsNone(event.image_permission)
