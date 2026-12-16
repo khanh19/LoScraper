@@ -16,10 +16,14 @@ from .model import CONFIRMED_SCHEDULE_CONFLICT, Candidate, parse_time
 SOURCE_UPSERT = """INSERT INTO discovery_sources(slug,name,enabled,platform) VALUES (%s,%s,%s,%s)
 ON CONFLICT(slug) DO UPDATE SET name=excluded.name,enabled=excluded.enabled,platform=excluded.platform"""
 
-IMAGE_PERMISSIONS_REVOKE = 'UPDATE discovery_image_permissions SET revoked=true WHERE NOT (id=ANY(%s::text[]))'
-
-IMAGE_PERMISSION_UPSERT = """INSERT INTO discovery_image_permissions(id,policy,revoked) VALUES (%s,%s,%s)
-ON CONFLICT(id) DO UPDATE SET policy=excluded.policy,revoked=excluded.revoked"""
+# A withdrawn ID stays withdrawn even when an older collector retries its import.
+IMAGE_PERMISSION_UPSERT = """
+INSERT INTO discovery_image_permissions (id, policy, revoked)
+VALUES (%s, %s, %s)
+ON CONFLICT (id) DO UPDATE
+SET policy = excluded.policy, revoked = excluded.revoked
+WHERE NOT discovery_image_permissions.revoked
+"""
 
 REFRESH_TARGETS = """SELECT o.source_url,o.entry_key,i.city_slug,o.verified_at
 FROM discovery_observations o JOIN discovery_items i ON i.id=o.item_id
@@ -79,7 +83,6 @@ ITEM_CLEANUP = "DELETE FROM discovery_items WHERE updated_at < now() - interval 
 # Use the collector's statements to check its grants without executing writes.
 WEBSITE_COLLECTION_PLANS = (
     ('source_registration', SOURCE_UPSERT),
-    ('image_permission_revoke', IMAGE_PERMISSIONS_REVOKE),
     ('image_permission_upsert', IMAGE_PERMISSION_UPSERT),
     ('refresh_selection', REFRESH_TARGETS),
     ('place_match', PLACE_MATCH),
@@ -152,12 +155,17 @@ class Store:
         self.db.execute(SOURCE_UPSERT,
             (slug,name,enabled,platform))
 
-    def sync_image_permissions(self, records):
+    def sync_image_permissions(self, records: list[dict[str, object]]) -> None:
+        """Only explicit withdrawals may change grants managed outside this import."""
+        if not records:
+            return
+
         with self.db.transaction():
-            self.db.execute(IMAGE_PERMISSIONS_REVOKE,([p['id'] for p in records],))
-            for p in records:
-                self.db.execute(IMAGE_PERMISSION_UPSERT,
-                    (p['id'],Jsonb(p),bool(p.get('revoked',False))))
+            for record in records:
+                self.db.execute(
+                    IMAGE_PERMISSION_UPSERT,
+                    (record["id"], Jsonb(record), record.get("revoked", False)),
+                )
 
     def refresh_targets(self, slug, now, city=None):
         """Existing website observations only; oldest checks first, no provider calls."""

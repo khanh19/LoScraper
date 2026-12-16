@@ -865,6 +865,11 @@ class Persistence(unittest.TestCase):
         self.store.sync_image_permissions([p]);self.store.upsert(c,NOW)
         self.assertEqual(self.feed()[0]['image_url'],c.image_url)
         self.store.sync_image_permissions([])
+        self.store.sync_image_permissions([dict(p, id="unrelated")])
+        self.assertEqual(self.feed()[0]["image_url"], c.image_url)
+
+        self.store.sync_image_permissions([dict(p, revoked=True)])
+        self.store.sync_image_permissions([p])  # A delayed replay cannot undo withdrawal.
         self.assertIsNone(self.feed()[0]['image_url'])
 
     def test_concurrent_pilot_reservations_cannot_exceed_platform_cap(self):
