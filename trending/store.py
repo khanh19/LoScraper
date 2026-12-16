@@ -1,16 +1,18 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
 from hashlib import sha256
 import json
 import re
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from .model import CONFIRMED_SCHEDULE_CONFLICT, Candidate, parse_time
+from trending.images import authorize
+from trending.model import CONFIRMED_SCHEDULE_CONFLICT, Candidate, parse_time
 
 
 SOURCE_UPSERT = """INSERT INTO discovery_sources(slug,name,enabled,platform) VALUES (%s,%s,%s,%s)
@@ -23,6 +25,20 @@ VALUES (%s, %s, %s)
 ON CONFLICT (id) DO UPDATE
 SET policy = excluded.policy, revoked = excluded.revoked
 WHERE NOT discovery_image_permissions.revoked
+"""
+
+# Reuse only the exact approval already linked to this observation. A publisher
+# grant on another page must never authorize a new attachment during refresh.
+PRIOR_IMAGE_POLICY = """
+SELECT permission.policy
+FROM discovery_observations AS observation
+JOIN discovery_image_permissions AS permission
+  ON permission.id = observation.facts->>'image_permission_id'
+WHERE observation.id = %s
+  AND observation.image_url = %s
+  AND observation.facts->>'image_association_verified' = 'true'
+  AND NOT permission.revoked
+  AND permission.policy->>'id' = permission.id
 """
 
 REFRESH_TARGETS = """SELECT o.source_url,o.entry_key,i.city_slug,o.verified_at
@@ -84,6 +100,7 @@ ITEM_CLEANUP = "DELETE FROM discovery_items WHERE updated_at < now() - interval 
 WEBSITE_COLLECTION_PLANS = (
     ('source_registration', SOURCE_UPSERT),
     ('image_permission_upsert', IMAGE_PERMISSION_UPSERT),
+    ('prior_image_policy', PRIOR_IMAGE_POLICY),
     ('refresh_selection', REFRESH_TARGETS),
     ('place_match', PLACE_MATCH),
     ('item_update', ITEM_UPDATE),
@@ -172,6 +189,22 @@ class Store:
         return self.db.execute(REFRESH_TARGETS,
             (slug,city,city,now,now,now,now,now)).fetchall()
 
+    def _reviewed_photo(
+        self, *, candidate: Candidate, observation_id: UUID, now: datetime
+    ) -> Candidate:
+        """Recheck a database approval when this run has only a partial manifest."""
+        if candidate.image_permitted or not candidate.image_association_verified or not candidate.image_url:
+            return candidate
+
+        row = self.db.execute(PRIOR_IMAGE_POLICY, (observation_id, candidate.image_url)).fetchone()
+        if not row:
+            return candidate
+
+        # Keep the caller's candidate independent of this database's permissions.
+        refreshed = replace(candidate)
+        authorize(refreshed, now, [row["policy"]])
+        return refreshed
+
     def upsert(self, c: Candidate, now: datetime):
         reasons = c.validate(now)
         if reasons:
@@ -203,10 +236,13 @@ class Store:
             if known and c.entry_key and c.kind == 'place' and known['published_at']:
                 # A rotating roundup date cannot rejuvenate an existing entry.
                 if parse_time(c.published_at) > known['published_at']:
-                    from dataclasses import replace
                     c = replace(c,published_at=known['published_at'].isoformat())
                     if c.validate(now):
                         raise ValueError('stale_roundup_evidence')
+            if known and not moving and known["fingerprint"] == p["fingerprint"]:
+                c = self._reviewed_photo(candidate=c, observation_id=known["id"], now=now)
+                if c.image_permitted:
+                    p["image_url"] = c.image_url
             if moving:
                 self.db.execute("""UPDATE discovery_observations SET source_url=%s,entry_key=%s
                     WHERE id=%s""", (c.source_url,c.entry_key,known['id']))
