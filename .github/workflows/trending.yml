@@ -1,4 +1,7 @@
 name: Collect verified local discovery
+run-name: >-
+  ${{ github.event_name == 'schedule' && vars.TRENDING_SCHEDULE_ENABLED != 'true'
+      && 'Collection paused — no refresh attempted' || 'Collect verified local discovery' }}
 
 on:
   schedule:
@@ -158,6 +161,10 @@ jobs:
             echo "Missing collection database configuration" >&2
             exit 1
           fi
+          case "$MODE" in
+            full|refresh) ;;
+            *) echo "Unexpected collection mode" >&2; exit 1 ;;
+          esac
           collection_status=0
           if [ "$MODE" = "refresh" ]; then
             if [ "$INPUT_PILOT" = "true" ]; then
@@ -174,6 +181,12 @@ jobs:
               refresh_args=(--browser --write-db --refresh-existing)
               if [ -n "$INPUT_CITY" ] && [ "$INPUT_CITY" != "all" ]; then refresh_args+=(--city "$INPUT_CITY"); fi
               python -m trending "${refresh_args[@]}" || refresh_status=$?
+              if [ "$refresh_status" -eq 2 ]; then
+                echo "::warning::Partial recheck. Continue discovery and preserve the failure status."
+              elif [ "$refresh_status" -ne 0 ]; then
+                echo "::error::Recheck failed. Inspect committed receipts before retrying discovery."
+                exit "$refresh_status"
+              fi
             fi
             args=(--browser --supplemental --limit 20)
             if [ -n "$INPUT_CITY" ] && [ "$INPUT_CITY" != "all" ]; then args+=(--city "$INPUT_CITY"); fi
@@ -183,7 +196,8 @@ jobs:
           fi
           coverage_status=0
           if [ "$INPUT_PILOT" != "true" ]; then
-            python -m trending.coverage >> "$GITHUB_STEP_SUMMARY" || coverage_status=$?
+            python -m trending.coverage --require-city-coverage "${INPUT_CITY:-all}" \
+              | tee -a "$GITHUB_STEP_SUMMARY" || coverage_status=$?
           fi
           if [ "$collection_status" -ne 0 ]; then exit "$collection_status"; fi
           exit "$coverage_status"
