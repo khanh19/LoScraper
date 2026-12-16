@@ -48,6 +48,12 @@ The approved QA edition uses [twelve licensed branch photos](editorial-qa-photos
 | TP.HCM | Chợ Tân Định → Chợ Bàn Cờ → Như Lan → Bánh Mì Huỳnh Hoa |
 | Đà Nẵng | Chợ Cồn → Cộng Cà Phê → Khu ăn uống chợ Bắc Mỹ An → Bãi biển Phước Mỹ |
 
+On an empty database, rehearse the licensed Plans **before** importing the Top 10
+occasion lists. Both features share venue evidence. The occasion importer
+preserves licensed records. In reverse order, the Plan preflight names each
+conflicting stop before writing. Review the city, revocation and credit for
+each branch. Keep the existing record intact until the evidence is reconciled.
+
 The stop’s `activity_type` describes what the guest does there. The four market entries use `market` and the Phước Mỹ beach stop uses `beach`. Each also declares `venue_category: other` for the shared places table. The publisher preserves these separate values, so the app can translate the stop type without guessing from the name. For the local rehearsal above, use the QA manifest together with `-v require_licensed=true` and the QA photo register below.
 
 After Khanh approves the backend and rollout, deploy the reviewed SHA to **inbox-qa**. From this directory, connect using the QA publisher's private libpq service with verified TLS. Rehearse the complete transaction once before committing it.
@@ -66,13 +72,31 @@ The publisher checks the connected host and project identity before inserting an
 
 ### Existing photo evidence conflicts
 
-The importer reuses the exact Google Place ID and preserves an existing
-`top_area_venue_evidence` row. For a licensed stop, the editorial view must
-return the registered image URL, credit, and source URL with provider
-`licensed`. A revoked or expired row, a Google-backed photo, or a different
-licensed photo can make the rehearsal fail with
-`At least one stop failed the public editorial view`. The transaction rolls
-back the whole edition.
+The default import stops on a photo conflict and rolls back the edition.
+The December QA register includes four exact branches where a prior Top 10
+import can leave an empty Google photo reference.
+
+| Shared stop | Plan address | Top 10 |
+| --- | --- | --- |
+| Xôi Yến | 35B Nguyễn Hữu Huân | Street snacks |
+| Phở Gia Truyền | 49 Bát Đàn | Street snacks |
+| Bánh Mì Huỳnh Hoa | 26 Lê Thị Riêng | Street snacks, meals under 100k |
+| Café Giảng | 39 Nguyễn Hữu Huân | Egg coffee, old-school cafés |
+
+Only after Khánh reviews the shared branches and credits, add
+`-v promote_reviewed_photos=true` to the rollback command above. Inspect
+the returned place IDs, photo credits and sources before approving a commit
+with the same option. This changes the photo for **every** list using each
+matched place. The venue ID, source and review timestamp stay intact.
+A revoked record, expired check, changed branch or different licensed photo
+still blocks publication. Never refresh a timestamp just to pass this check.
+
+For a local regression test, run `bash tests/replay_plan_photos.sh` from the
+repository root with `PGUSER`, `PGPORT` and `LO_BACKEND_ROOT` set for a
+disposable local cluster and the backend checkout containing the egg coffee
+edition. The test creates and drops two temporary databases. It compares
+the order, photos and attribution for 100 ranks and 12 Plan stops in both
+import orders. Fixture dates are adjusted only in those databases.
 
 Use the stop's Google Place ID to inspect the current evidence and compare
 it with `editorial-qa-photos.json`. If the existing photo is suitable, verify

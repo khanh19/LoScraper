@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 
 from psycopg.errors import InsufficientPrivilege
 
+from trending.event_audit import decision_summary, read_decisions
 from .store import DatabaseTargetError, WEBSITE_COLLECTION_PLANS, database_target, validate_expected_target
 
 SECTION_TARGETS = {'hanoi': {'weekly':14,'planning':7},
@@ -114,10 +115,17 @@ def main():
     from psycopg.rows import dict_row
 
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--require-city-coverage",
+        choices=["all", *SECTION_TARGETS],
+        help="After collection, fail if a requested city has no eligible items in either section",
+    )
     parser.add_argument('--require-verified-tls', action='store_true')
     parser.add_argument('--check-collector-writes', action='store_true')
     parser.add_argument('--require-target-match', action='store_true',
                         help='Require the verified LO_DISCOVERY_DATABASE_TARGET before connecting')
+    parser.add_argument("--explain-events", action="store_true",
+                        help="Report rejection counts without writing or contacting providers")
     args = parser.parse_args()
     try:
         url = os.environ.get('DATABASE_URL', '')
@@ -139,10 +147,20 @@ def main():
                     print(f'Discovery target check failed ({blocker}).')
                     raise SystemExit(1)
             result, now = read_coverage(db)
+            if args.explain_events:
+                print(decision_summary(read_decisions(db)))
         if args.check_collector_writes:
             print('Collector connection and website collection grants passed read-only planning checks.\n')
             print(f'Discovery database target SHA-256 `{fingerprint}`.\n')
         print(markdown_coverage(result, now))
+        # An empty target must still pass connection preflight so it can be repopulated.
+        requested = args.require_city_coverage
+        cities = list(SECTION_TARGETS) if requested in (None, "all") else [requested]
+        empty = [city for city in cities if not any(result[city]["sections"].values())]
+        if empty:
+            print("\nNo eligible discovery items for " + ", ".join(empty) + ".")
+            if requested:
+                raise SystemExit(1)
     except DatabaseTargetError as exc:
         print(f'Discovery target check failed ({exc}).')
         raise SystemExit(1) from None
