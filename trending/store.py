@@ -25,6 +25,11 @@ VALUES (%s, %s, %s)
 ON CONFLICT (id) DO UPDATE
 SET policy = excluded.policy, revoked = excluded.revoked
 WHERE NOT discovery_image_permissions.revoked
+  AND (
+    excluded.revoked
+    OR (excluded.policy->>'reviewed_at')::timestamptz
+       > (discovery_image_permissions.policy->>'reviewed_at')::timestamptz
+  )
 """
 
 # Reuse only the exact approval already linked to this observation. A publisher
@@ -178,6 +183,8 @@ class Store:
             return
 
         with self.db.transaction():
+            # Match parse_time for reviews without an offset, without changing the pooled session.
+            self.db.execute("SET LOCAL TIME ZONE 'Asia/Ho_Chi_Minh'")
             for record in records:
                 self.db.execute(
                     IMAGE_PERMISSION_UPSERT,

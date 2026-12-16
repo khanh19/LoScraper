@@ -25,6 +25,20 @@ class WriterChecks(unittest.TestCase):
             )
         """)
 
+    def test_only_newer_reviews_can_replace_an_active_grant(self) -> None:
+        """A delayed manifest must not undo a shorter license or a withdrawal."""
+        grant: dict[str, object] = {"id": "event", "reviewed_at": "2026-12-15T08:00:00"}
+        limited = dict(grant, reviewed_at="2026-12-15T02:00:00Z", expires_at="2026-12-16T00:00:00Z")
+        self.store.sync_image_permissions([grant])
+        self.store.sync_image_permissions([limited])
+        self.store.sync_image_permissions([grant])
+        self.store.sync_image_permissions([dict(grant, reviewed_at=limited["reviewed_at"])])
+        rows = self.store.db.execute("SELECT policy FROM discovery_image_permissions")
+        self.assertEqual(rows.fetchall(), [{"policy": limited}])
+        self.store.sync_image_permissions([dict(grant, revoked=True)])
+        rows = self.store.db.execute("SELECT revoked FROM discovery_image_permissions")
+        self.assertEqual(rows.fetchall(), [{"revoked": True}])
+
     def test_empty_and_partial_imports_preserve_existing_grants(self) -> None:
         """A limited scrape cannot withdraw another publisher's grant."""
         self.store.sync_image_permissions([{"id": "first"}, {"id": "second"}])

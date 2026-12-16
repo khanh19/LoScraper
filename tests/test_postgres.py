@@ -922,6 +922,35 @@ class Persistence(unittest.TestCase):
         self.store.upsert(event, NOW)
         self.assertIsNone(self.feed()[0]["image_url"])
 
+    def test_photo_expiry_is_enforced_between_imports(self) -> None:
+        """A delayed collector must not extend the publisher's latest deadline."""
+        from trending.images import authorize
+
+        event = candidate()
+        event.image_url = "https://example.com/limited.jpg"
+        event.image_association_verified = True
+        approval: dict[str, object] = {
+            "id": "limited", "scope": "asset", "source_slug": event.source_slug,
+            "image_url": event.image_url, "creator": "Organizer", "license_name": "test",
+            "license_url": "https://example.com/license", "evidence_url": event.source_url,
+            "reviewed_at": NOW.isoformat(), "expires_at": (NOW + timedelta(hours=1)).isoformat(),
+        }
+        self.store.sync_image_permissions([approval])
+        authorize(event, NOW, [approval])
+        self.store.upsert(event, NOW)
+        self.assertEqual(self.feed()[0]["image_url"], event.image_url)
+        deadline = NOW + timedelta(hours=1)
+        self.assertIsNone(self.feed(deadline)[0]["image_url"])
+        older = dict(approval, reviewed_at=(NOW - timedelta(days=1)).isoformat())
+        del older["expires_at"]
+        self.store.sync_image_permissions([older])
+        self.assertIsNone(self.feed(deadline)[0]["image_credit"])
+
+        # A malformed deadline must never take down the event feed.
+        newer = dict(approval, reviewed_at=deadline.isoformat(), expires_at="invalid")
+        self.store.sync_image_permissions([newer])
+        self.assertIsNone(self.feed(deadline)[0]["image_url"])
+
     def test_revoking_permission_hides_existing_image(self):
         c=candidate();c.image_url='https://example.com/image.jpg';c.image_permitted=True;c.image_association_verified=True
         p: dict[str, object] = {
