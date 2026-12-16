@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 
 from psycopg.errors import InsufficientPrivilege
 
+from trending.event_audit import decision_summary, read_decisions
 from .store import DatabaseTargetError, WEBSITE_COLLECTION_PLANS, database_target, validate_expected_target
 
 SECTION_TARGETS = {'hanoi': {'weekly':14,'planning':7},
@@ -118,6 +119,8 @@ def main():
     parser.add_argument('--check-collector-writes', action='store_true')
     parser.add_argument('--require-target-match', action='store_true',
                         help='Require the verified LO_DISCOVERY_DATABASE_TARGET before connecting')
+    parser.add_argument("--explain-events", action="store_true",
+                        help="Report rejection counts without writing or contacting providers")
     args = parser.parse_args()
     try:
         url = os.environ.get('DATABASE_URL', '')
@@ -139,6 +142,8 @@ def main():
                     print(f'Discovery target check failed ({blocker}).')
                     raise SystemExit(1)
             result, now = read_coverage(db)
+            if args.explain_events:
+                print(decision_summary(read_decisions(db)))
         if args.check_collector_writes:
             print('Collector connection and website collection grants passed read-only planning checks.\n')
             print(f'Discovery database target SHA-256 `{fingerprint}`.\n')
