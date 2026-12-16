@@ -64,7 +64,7 @@ jobs:
           printf 'Scraper commit under test\n\n' >> "$GITHUB_STEP_SUMMARY"
           git rev-parse HEAD | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Install media test dependency
-        timeout-minutes: 4
+        timeout-minutes: 7
         shell: bash
         run: |
           if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; then
@@ -103,6 +103,36 @@ jobs:
       - name: Test the earlier scraper revision
         if: inputs.review_commit != ''
         run: python -m unittest discover -s tests -p 'test_*.py' -v
+
+  postgres_writer:
+    name: PostgreSQL writer checks
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: lo_trending_test
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres -d lo_trending_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Test grants, rollback and ingestion receipts on disposable PostgreSQL
+        env:
+          LO_TEST_POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
+        run: python -m unittest -v scripts.check_postgres_writer.WriterChecks
 
   staging_collection:
     name: Isolated staging collection
