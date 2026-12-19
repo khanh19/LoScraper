@@ -135,10 +135,8 @@ jobs:
           else
             export DATABASE_URL="$STAGING_DATABASE_URL"
             database_root_ca="$STAGING_DATABASE_ROOT_CA"
-            # Only the read-only inspection can discover an unpinned target.
-            if [ "$MODE" != "check-staging" ]; then
-              export LO_DISCOVERY_DATABASE_TARGET="$STAGING_DATABASE_TARGET"
-            fi
+            # Inspection can discover the first pin. Once set, check it on reads too.
+            export LO_DISCOVERY_DATABASE_TARGET="$STAGING_DATABASE_TARGET"
           fi
           if [ -n "$database_root_ca" ]; then
             database_ca_path=$(mktemp)
