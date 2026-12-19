@@ -125,3 +125,17 @@ See [Discovery journey validation](docs/discovery-journey.md) for the new app fl
 [Multimodal discovery setup and validation](docs/multimodal-discovery.md)
 
 For exhausted API credit or provider outages, see [fallback behavior](docs/provider-fallbacks.md). Website collection remains independent of paid APIs.
+
+### Staging write protection
+
+Before the first manual write, use the read-only `check-staging` action.
+Compare the reported connection fingerprint with the approved collector login
+for the database serving Encore staging. Confirm the project independently.
+Set the repository variable `TRENDING_STAGING_TARGET_SHA256` to that fingerprint.
+It covers the login as well as the host, port and database. It is distinct from
+the scheduled writer's pin. Leave it unset to block manual staging writes.
+
+Both full and refresh runs verify TLS, grants and the expected target before
+collection. The writer checks the fingerprint again on reconnect. Leave the
+scheduled workflow disabled during the transition. If the target changes, stop
+writes and repeat the read-only comparison before replacing the pin.

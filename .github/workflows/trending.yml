@@ -108,6 +108,7 @@ jobs:
         if: startsWith(needs.policy.outputs.mode, 'full') || startsWith(needs.policy.outputs.mode, 'refresh')
       - name: Collect and validate
         env:
+          STAGING_DATABASE_TARGET: ${{ vars.TRENDING_STAGING_TARGET_SHA256 }}
           STAGING_DATABASE_URL: ${{ secrets.TRENDING_STAGING_DATABASE_URL }}
           STAGING_DATABASE_ROOT_CA: ${{ secrets.TRENDING_STAGING_DATABASE_ROOT_CA }}
           SCHEDULE_DATABASE_URL: ${{ secrets.TRENDING_DATABASE_URL }}
@@ -134,6 +135,10 @@ jobs:
           else
             export DATABASE_URL="$STAGING_DATABASE_URL"
             database_root_ca="$STAGING_DATABASE_ROOT_CA"
+            # Only the read-only inspection can discover an unpinned target.
+            if [ "$MODE" != "check-staging" ]; then
+              export LO_DISCOVERY_DATABASE_TARGET="$STAGING_DATABASE_TARGET"
+            fi
           fi
           if [ -n "$database_root_ca" ]; then
             database_ca_path=$(mktemp)
@@ -142,7 +147,8 @@ jobs:
             export PGSSLROOTCERT="$database_ca_path"
           fi
           coverage_args=(--require-verified-tls --check-collector-writes)
-          if [ "$scheduled_write" = "true" ] || [ "$MODE" = "check-scheduled" ]; then
+          if [ "$scheduled_write" = "true" ] || [ "$MODE" = "check-scheduled" ] ||
+             { [ "$INPUT_PILOT" != "true" ] && [[ "$MODE" == full || "$MODE" == refresh ]]; }; then
             coverage_args+=(--require-target-match)
           fi
           case "$MODE" in
@@ -151,12 +157,9 @@ jobs:
               exit $?
               ;;
           esac
-          if [ "$scheduled_write" = "true" ]; then
+          if [ "$scheduled_write" = "true" ] || [ "$INPUT_PILOT" != "true" ]; then
             python -m trending.coverage "${coverage_args[@]}" \
               | tee -a "$GITHUB_STEP_SUMMARY" || exit 1
-          elif [ "$INPUT_PILOT" != "true" ] && [ -z "$DATABASE_URL" ]; then
-            echo "Missing collection database configuration" >&2
-            exit 1
           fi
           collection_status=0
           if [ "$MODE" = "refresh" ]; then
