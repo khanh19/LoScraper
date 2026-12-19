@@ -107,7 +107,7 @@ class ScheduleTests(unittest.TestCase):
         cases = (
             ('workflow_dispatch', 'refresh', 'stage', 'stage-pin', base_args + ' --require-target-match'),
             ('workflow_dispatch', 'full', 'stage', 'stage-pin', base_args + ' --require-target-match'),
-            ('workflow_dispatch', 'check-staging', 'stage', '', base_args),
+            ('workflow_dispatch', 'check-staging', 'stage', 'stage-pin', base_args),
             ('workflow_dispatch', 'inspect-scheduled', 'scheduled', 'pin', base_args),
             ('workflow_dispatch', 'check-scheduled', 'scheduled', 'pin', base_args + ' --require-target-match'),
             ('schedule', 'full', 'scheduled', 'pin', base_args + ' --require-target-match'),

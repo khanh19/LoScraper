@@ -132,6 +132,8 @@ Before the first manual write, use the read-only `check-staging` action.
 Compare the reported connection fingerprint with the approved collector login
 for the database serving Encore staging. Confirm the project independently.
 Set the repository variable `TRENDING_STAGING_TARGET_SHA256` to that fingerprint.
+Repeat `check-staging` to verify the pin. If it fails after a credential change,
+verify the project and role independently before replacing the pin.
 It covers the login as well as the host, port and database. It is distinct from
 the scheduled writer's pin. Leave it unset to block manual staging writes.
 
