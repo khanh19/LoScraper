@@ -70,7 +70,7 @@ function build(input, now = Date.now()) {
   const routes = approvedFile("editorial-qa-routes.json",
     "607022513257d0716eba773c98430671919fd30ca5a33535f3a5a595886289a0");
   const photos = approvedFile("editorial-qa-photos.json",
-    "65a764b470b7d3ea273d205d1c108942c11f9031adbcd39f12dc28fcb10a18d6");
+    "a8850611ba6ee18be1921f7ff6dacde964c50f1ef5e0a451199111b0bdb0c21d");
   recent(routes.checked_at, now, 30);
   const stops = routes.plans.flatMap(plan => plan.stops.map(stop => stop.google_place_id));
   assert.deepEqual(stops.sort(), Object.keys(photos).sort());
