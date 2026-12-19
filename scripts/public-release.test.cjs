@@ -43,3 +43,10 @@ test("hold an image assigned to another branch", () => {
   assert.throws(() => build({ venues: [venue], events: [] }, now), /another branch/);
   assert.equal(build({ venues: [{ ...venue, photo_place_id: "A" }], events: [] }, now).venues.length, 1);
 });
+
+test("reject indirect QA host spelling, IP literals and local links", () => {
+  for (const host of ["staging.encr.app.", "qa.supabase.co.", "127.1", "[::1]", "db", "db.internal"]) {
+    const source_url = `https://${host}/show`;
+    assert.throws(() => build({ ...input, events: [{ ...event, source_url }] }, now), /public permanent/);
+  }
+});

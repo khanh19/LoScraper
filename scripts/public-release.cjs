@@ -2,6 +2,7 @@
 const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const { createHash } = require("node:crypto");
+const { isIP } = require("node:net");
 const { join } = require("node:path");
 
 const EDITION = join(__dirname, "../docs/evidence/social-plans");
@@ -25,8 +26,11 @@ function exactFields(record, fields) {
 
 function publicLink(value) {
   const url = new URL(value);
-  assert.ok(url.protocol === "https:" && !url.username && !url.password && !url.hash &&
-    !url.port && !url.search && !/(^|\.)(supabase\.co|encr\.app|localhost)$/.test(url.hostname),
+  const host = url.hostname;
+  const privateHost = /(^|\.)(supabase\.co|encr\.app|localhost|local|internal|home\.arpa)$/;
+  assert.ok(host.includes(".") && !host.endsWith(".") && !isIP(host) && !host.startsWith("[") &&
+    url.protocol === "https:" && !url.username && !url.password && !url.hash &&
+    !url.port && !url.search && !privateHost.test(host),
     "Use a public permanent URL without credentials, query parameters or QA hosts");
 }
 
