@@ -141,3 +141,11 @@ Both full and refresh runs verify TLS, grants and the expected target before
 collection. The writer checks the fingerprint again on reconnect. Leave the
 scheduled workflow disabled during the transition. If the target changes, stop
 writes and repeat the read-only comparison before replacing the pin.
+
+A matching pin only verifies the destination. Before the first hosted refresh,
+verify the empty-manifest and attribution regressions from #30 and #35 on the
+combined candidate, using the disposable database checks from #33. Replay one
+event per city twice and confirm stable IDs, image permissions and source URLs.
+If a refresh changes unrelated grants, stop publication and restore the
+affected batch from the pre-run snapshot. Keep the hourly reminder owner and
+both Friday notification settings independent of the collector.
