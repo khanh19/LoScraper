@@ -1,1 +1,68 @@
-[]
+[
+  {
+    "id": "publisher-ticketbox-2026-12-22",
+    "source_slug": "ticketbox",
+    "scope": "publisher",
+    "asset_host": "salt.tkbcdn.com",
+    "creator": "Ticketbox",
+    "license_name": "Publisher permission confirmed by the Lô owner",
+    "license_url": "https://github.com/khanh19/LoScraper/blob/main/docs/image-permissions.md#ticketbox",
+    "evidence_url": "https://github.com/khanh19/LoScraper/blob/main/docs/image-permissions.md#ticketbox",
+    "reviewed_at": "2026-12-22T21:33:05Z"
+  },
+  {
+    "id": "publisher-lifeofdanang-2026-12-22",
+    "source_slug": "lifeofdanang",
+    "scope": "publisher",
+    "asset_host": "lifeofdanang.com",
+    "creator": "Life of Da Nang",
+    "license_name": "Publisher permission confirmed by the Lô owner",
+    "license_url": "https://github.com/khanh19/LoScraper/blob/main/docs/image-permissions.md#lifeofdanang",
+    "evidence_url": "https://github.com/khanh19/LoScraper/blob/main/docs/image-permissions.md#lifeofdanang",
+    "reviewed_at": "2026-12-22T21:33:05Z"
+  },
+  {
+    "id": "publisher-vietnamnightlife-2026-12-22",
+    "source_slug": "vietnamnightlife",
+    "scope": "publisher",
+    "asset_host": "vietnamnightlife.com",
+    "creator": "Vietnam Nightlife",
+    "license_name": "Publisher permission confirmed by the Lô owner",
+    "license_url": "https://github.com/khanh19/LoScraper/blob/main/docs/image-permissions.md#vietnamnightlife",
+    "evidence_url": "https://github.com/khanh19/LoScraper/blob/main/docs/image-permissions.md#vietnamnightlife",
+    "reviewed_at": "2026-12-22T21:33:05Z"
+  },
+  {
+    "id": "publisher-hanoigrapevine-2026-12-22",
+    "source_slug": "hanoigrapevine",
+    "scope": "publisher",
+    "asset_host": "hanoigrapevine.com",
+    "creator": "Hanoi Grapevine",
+    "license_name": "Publisher permission confirmed by the Lô owner",
+    "license_url": "https://github.com/khanh19/LoScraper/blob/main/docs/image-permissions.md#hanoigrapevine",
+    "evidence_url": "https://github.com/khanh19/LoScraper/blob/main/docs/image-permissions.md#hanoigrapevine",
+    "reviewed_at": "2026-12-22T21:33:05Z"
+  },
+  {
+    "id": "publisher-ticketgo-2026-12-22",
+    "source_slug": "ticketgo",
+    "scope": "publisher",
+    "asset_host": "www.ticketgo.vn",
+    "creator": "TicketGo",
+    "license_name": "Publisher permission confirmed by the Lô owner",
+    "license_url": "https://github.com/khanh19/LoScraper/blob/main/docs/image-permissions.md#ticketgo",
+    "evidence_url": "https://github.com/khanh19/LoScraper/blob/main/docs/image-permissions.md#ticketgo",
+    "reviewed_at": "2026-12-22T21:33:05Z"
+  },
+  {
+    "id": "publisher-vnexpress-2026-12-22",
+    "source_slug": "vnexpress",
+    "scope": "publisher",
+    "asset_host": "vcdn1-dulich.vnecdn.net",
+    "creator": "VnExpress",
+    "license_name": "Publisher permission confirmed by the Lô owner",
+    "license_url": "https://github.com/khanh19/LoScraper/blob/main/docs/image-permissions.md#vnexpress",
+    "evidence_url": "https://github.com/khanh19/LoScraper/blob/main/docs/image-permissions.md#vnexpress",
+    "reviewed_at": "2026-12-22T21:33:05Z"
+  }
+]
