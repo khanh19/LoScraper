@@ -142,7 +142,7 @@ def database_target(db: psycopg.Connection[DictRow], expected: str | None = None
 
 
 LOCAL_DATABASE_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
-PRODUCTION_PROJECT = "zwbmusysibpkssnyqrws"
+PRODUCTION_PROJECT = "ohrlderlzycrpoesdywr"
 PRIVILEGED_ROLES = frozenset({"postgres", "supabase_admin", "service_role", "authenticator"})
 
 
