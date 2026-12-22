@@ -141,9 +141,43 @@ def database_target(db: psycopg.Connection[DictRow], expected: str | None = None
     return fingerprint
 
 
+LOCAL_DATABASE_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+PRODUCTION_PROJECT = "zwbmusysibpkssnyqrws"
+PRIVILEGED_ROLES = frozenset({"postgres", "supabase_admin", "service_role", "authenticator"})
+
+
+def local_database_connection(db: psycopg.Connection[DictRow]) -> bool:
+    """Check the connected address as well as the hostname (libpq supports hostaddr)."""
+    host = db.info.host
+    address = db.info.hostaddr
+    if host.startswith("/"):
+        return not address
+    return host in LOCAL_DATABASE_HOSTS and address in LOCAL_DATABASE_HOSTS
+
+
+def is_production_target(host: str, user: str) -> bool:
+    """Recognize the approved Supabase direct endpoint or project-qualified pooler login."""
+    host = host.lower().rstrip(".")
+    return (
+        host == f"db.{PRODUCTION_PROJECT}.supabase.co"
+        or host.endswith(".pooler.supabase.com") and user.endswith(f".{PRODUCTION_PROJECT}")
+    )
+
+
+def require_writer_target(db: psycopg.Connection[DictRow], expected: str | None) -> None:
+    """Hosted writers require a verified connection and an independently approved pin."""
+    if not local_database_connection(db):
+        validate_expected_target(expected)
+        if db.info.get_parameters().get("sslmode") != "verify-full":
+            raise DatabaseTargetError("verify_full_required")
+    if expected is not None:
+        database_target(db, expected)
+
+
 class Store:
-    def __init__(self, url: str, *, expected_target: str | None = None) -> None:
+    def __init__(self, url: str, *, expected_target: str | None = None, production: bool = False) -> None:
         self.url = url
+        self.production = production
         self.expected_target = expected_target
         if expected_target is not None:
             validate_expected_target(expected_target)
@@ -157,8 +191,13 @@ class Store:
     def _connect(self) -> psycopg.Connection[DictRow]:
         db = psycopg.connect(self.url, connect_timeout=10, autocommit=True, row_factory=dict_row)
         try:
-            if self.expected_target is not None:
-                database_target(db, self.expected_target)
+            if is_production_target(db.info.host, db.info.user) != self.production:
+                raise DatabaseTargetError("production_target_requires_explicit_mode")
+            if self.production:
+                role = db.info.user.removesuffix(f".{PRODUCTION_PROJECT}")
+                if not role or role in PRIVILEGED_ROLES or db.info.dbname != "postgres":
+                    raise DatabaseTargetError("restricted_writer_role_required")
+            require_writer_target(db, self.expected_target)
             # A pooled session may retain older role defaults. Set the guard for each connection.
             db.execute("SET idle_in_transaction_session_timeout = '60s'")
         except (DatabaseTargetError, psycopg.Error):

@@ -13,8 +13,9 @@ from .adapters import CLASSES, collect_source, load_sources, supplemental_links
 from .http import PublicClient
 from .model import CITIES, Candidate, CONFIRMED_SCHEDULE_CONFLICT, PUBLISHER_CONFIRMED_CANCELLATION
 from .providers import BrightSocial, ProviderDisabled, SerpDiscovery, post_platform, social_evidence
-from .store import DatabaseTargetError, Store
+from .store import DatabaseTargetError, Store, local_database_connection
 from .progress import Progress
+from .production import validate_production_url
 
 
 def load_env_files(paths):
@@ -65,7 +66,16 @@ def run(args):
         lead_map[matched[0]].append(lead)
     store = None
     if url and (args.write_db or args.providers):
-        store = Store(url, expected_target=os.environ.get('LO_DISCOVERY_DATABASE_TARGET'))
+        expected_target = os.environ.get('LO_DISCOVERY_DATABASE_TARGET')
+        production = os.environ.get('LO_DISCOVERY_PRODUCTION') == '1'
+        if production:
+            if args.pilot or args.providers or not args.write_db:
+                raise DatabaseTargetError('production_website_writer_required')
+            validate_production_url(url, expected_target)
+        store = Store(url, expected_target=expected_target, production=production)
+        if args.pilot and args.write_db and not local_database_connection(store.db):
+            store.close()
+            raise DatabaseTargetError('pilot_requires_local_database')
     client = PublicClient(browser=args.browser)
     progress = Progress(store if args.write_db else None, selected, [args.city] if args.city else list(CITIES),
                         mode="refresh_existing" if refresh else "discovery")
