@@ -6,8 +6,11 @@ import psycopg
 from psycopg.conninfo import conninfo_to_dict
 
 from .store import (
-    DatabaseTargetError, PRIVILEGED_ROLES, PRODUCTION_PROJECT,
-    is_production_target, validate_expected_target,
+    PRIVILEGED_ROLES,
+    PRODUCTION_PROJECT,
+    DatabaseTargetError,
+    is_production_target,
+    validate_expected_target,
 )
 
 
@@ -31,11 +34,16 @@ def validate_production_url(url: str, expected: str | None) -> None:
 def main() -> int:
     try:
         validate_production_url(
-            os.environ.get("DATABASE_URL", ""), os.environ.get("LO_DISCOVERY_DATABASE_TARGET")
+            os.environ.get("DATABASE_URL", ""),
+            os.environ.get("LO_DISCOVERY_DATABASE_TARGET"),
         )
     except (ValueError, psycopg.Error) as error:
         # Invalid DSNs may include credentials. Only emit controlled error codes.
-        reason = str(error) if isinstance(error, DatabaseTargetError) else "invalid_connection"
+        reason = (
+            str(error)
+            if isinstance(error, DatabaseTargetError)
+            else "invalid_connection"
+        )
         print(f"Production target check failed ({reason}).")
         return 1
     print("Production project and restricted writer connection settings verified.")

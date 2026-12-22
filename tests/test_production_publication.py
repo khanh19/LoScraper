@@ -1,10 +1,10 @@
 """Production connection and workflow checks with no external requests."""
 
 import os
-from argparse import Namespace
-from pathlib import Path
 import subprocess
 import unittest
+from argparse import Namespace
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from trending.__main__ import run
@@ -34,7 +34,8 @@ class ProductionTarget(unittest.TestCase):
     def test_production_accepts_only_restricted_project_connection(self) -> None:
         validate_production_url(PRODUCTION_URL, PIN)
         validate_production_url(
-            f"postgresql://collector:example@db.{PRODUCTION_PROJECT}.supabase.co/postgres?sslmode=verify-full", PIN
+            f"postgresql://collector:example@db.{PRODUCTION_PROJECT}.supabase.co/postgres?sslmode=verify-full",
+            PIN,
         )
         for url, pin in (
             (PRODUCTION_URL, None),
@@ -51,7 +52,10 @@ class ProductionTarget(unittest.TestCase):
         for tls, pin_valid in (("verify-full", False), ("require", True)):
             db = remote_connection(sslmode=tls)
             pin = database_target(db) if pin_valid else None
-            with patch("trending.store.psycopg.connect", return_value=db), self.assertRaises(DatabaseTargetError):
+            with (
+                patch("trending.store.psycopg.connect", return_value=db),
+                self.assertRaises(DatabaseTargetError),
+            ):
                 Store(PRODUCTION_URL, expected_target=pin)
             db.execute.assert_not_called()
             db.close.assert_called_once()
@@ -59,29 +63,40 @@ class ProductionTarget(unittest.TestCase):
     def test_generic_writer_cannot_use_production_even_with_a_valid_pin(self) -> None:
         db = remote_connection()
         db.info.host = f"db.{PRODUCTION_PROJECT}.supabase.co"
-        with patch("trending.store.psycopg.connect", return_value=db), self.assertRaisesRegex(
-            DatabaseTargetError, "production_target_requires_explicit_mode"
+        with (
+            patch("trending.store.psycopg.connect", return_value=db),
+            self.assertRaisesRegex(
+                DatabaseTargetError, "production_target_requires_explicit_mode"
+            ),
         ):
             Store(PRODUCTION_URL, expected_target=database_target(db))
         db.execute.assert_not_called()
 
     def test_explicit_mode_accepts_only_production_endpoint(self) -> None:
         db = remote_connection()
-        with patch("trending.store.psycopg.connect", return_value=db), self.assertRaisesRegex(
-            DatabaseTargetError, "production_target_requires_explicit_mode"
+        with (
+            patch("trending.store.psycopg.connect", return_value=db),
+            self.assertRaisesRegex(
+                DatabaseTargetError, "production_target_requires_explicit_mode"
+            ),
         ):
             Store(PRODUCTION_URL, expected_target=database_target(db), production=True)
         db.execute.assert_not_called()
         db.info.host = f"db.{PRODUCTION_PROJECT}.supabase.co"
         with patch("trending.store.psycopg.connect", return_value=db):
-            store = Store(PRODUCTION_URL, expected_target=database_target(db), production=True)
+            store = Store(
+                PRODUCTION_URL, expected_target=database_target(db), production=True
+            )
             store.close()
         db.execute.assert_called_once()
 
     def test_localhost_name_does_not_bypass_remote_hostaddr(self) -> None:
         db = remote_connection()
         db.info.host = "localhost"
-        with patch("trending.store.psycopg.connect", return_value=db), self.assertRaises(DatabaseTargetError):
+        with (
+            patch("trending.store.psycopg.connect", return_value=db),
+            self.assertRaises(DatabaseTargetError),
+        ):
             Store(PRODUCTION_URL)
         db.execute.assert_not_called()
 
@@ -89,30 +104,61 @@ class ProductionTarget(unittest.TestCase):
         db = remote_connection()
         db.info.host = "localhost"
         store = Mock(db=db)
-        args = Namespace(sources="ticketbox", city="hanoi", write_db=True, pilot=True,
-                         providers=False, browser=False, supplemental=False, limit=1, out=None)
+        args = Namespace(
+            sources="ticketbox",
+            city="hanoi",
+            write_db=True,
+            pilot=True,
+            providers=False,
+            browser=False,
+            supplemental=False,
+            limit=1,
+            out=None,
+        )
         with (
-            patch.dict(os.environ, {"DATABASE_URL": "postgresql://localhost/postgres",
-                                    "LO_DISCOVERY_DATABASE_TARGET": PIN}, clear=True),
+            patch.dict(
+                os.environ,
+                {
+                    "DATABASE_URL": "postgresql://localhost/postgres",
+                    "LO_DISCOVERY_DATABASE_TARGET": PIN,
+                },
+                clear=True,
+            ),
             patch("trending.__main__.Store", return_value=store),
-            self.assertRaisesRegex(DatabaseTargetError, "pilot_requires_local_database"),
+            self.assertRaisesRegex(
+                DatabaseTargetError, "pilot_requires_local_database"
+            ),
         ):
             run(args)
         store.close.assert_called_once()
         store.sync_image_permissions.assert_not_called()
 
-    def test_production_script_blocks_disabled_writes_and_inspects_without_collection(self) -> None:
+    def test_production_script_blocks_disabled_writes_and_inspects_without_collection(
+        self,
+    ) -> None:
         script = (ROOT / "scripts/publish_production.sh").read_text(encoding="utf-8")
         recorder = 'python() { echo "$*"; }\n'
-        base_env = {"PATH": os.environ["PATH"], "DATABASE_ROOT_CA": "fixture", "CITY": "hanoi"}
+        base_env = {
+            "PATH": os.environ["PATH"],
+            "DATABASE_ROOT_CA": "fixture",
+            "CITY": "hanoi",
+        }
         for mode, enabled, expected in (
-            ("full", "false", 1), ("inspect", "false", 0), ("full", "true", 0), ("refresh", "true", 0),
+            ("full", "false", 1),
+            ("inspect", "false", 0),
+            ("full", "true", 0),
+            ("refresh", "true", 0),
         ):
             with self.subTest(mode=mode, enabled=enabled):
                 result = subprocess.run(
-                    ["bash", "-s"], cwd=ROOT,
+                    ["bash", "-s"],
+                    cwd=ROOT,
                     env={**base_env, "MODE": mode, "PUBLISH_ENABLED": enabled},
-                    input=recorder + script, text=True, capture_output=True, check=False, timeout=10,
+                    input=recorder + script,
+                    text=True,
+                    capture_output=True,
+                    check=False,
+                    timeout=10,
                 )
                 self.assertEqual(result.returncode, expected, result.stderr)
                 self.assertEqual("--write-db" in result.stdout, enabled == "true")
@@ -121,6 +167,8 @@ class ProductionTarget(unittest.TestCase):
                     self.assertIn("--require-target-match", result.stdout)
 
     def test_legacy_workflow_has_no_database_credentials(self) -> None:
-        legacy = (ROOT / ".github/workflows/scrape-events.yml").read_text(encoding="utf-8")
+        legacy = (ROOT / ".github/workflows/scrape-events.yml").read_text(
+            encoding="utf-8"
+        )
         self.assertNotIn("secrets.DATABASE_URL", legacy)
         self.assertNotIn("--write-db", legacy)
