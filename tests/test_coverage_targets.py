@@ -22,7 +22,8 @@ def row(identity,reason='eligible',section='weekly',urls=()):
 def connected_feed(**overrides):
     defaults = dict(host='pool.example', port=5432, dbname='lo_feed', user='collector.project-one')
     db = MagicMock()
-    db.info = SimpleNamespace(**(defaults | overrides))
+    db.info = SimpleNamespace(**(defaults | overrides), hostaddr="203.0.113.1",
+                              get_parameters=lambda: {"sslmode": "verify-full"})
     return db
 
 

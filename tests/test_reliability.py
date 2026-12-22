@@ -87,7 +87,10 @@ class CollectionFailures(unittest.TestCase):
     def test_initial_connection_has_one_bounded_retry(self):
         import psycopg
         from trending.store import Store
-        with patch('trending.store.psycopg.connect',side_effect=[psycopg.OperationalError('secret'),Mock()]) as connect:
+        local = Mock()
+        local.info.host = 'localhost'
+        local.info.hostaddr = '127.0.0.1'
+        with patch('trending.store.psycopg.connect', side_effect=[psycopg.OperationalError('secret'), local]) as connect:
             store=Store('not-logged')
         self.assertEqual(connect.call_count,2)
         p=Progress(store,['ticketbox'],['hanoi'])

@@ -155,3 +155,58 @@ Both full and refresh runs verify TLS, grants and the expected target before
 collection. The writer checks the fingerprint again on reconnect. Leave the
 scheduled workflow disabled during the transition. If the target changes, stop
 writes and repeat the read-only comparison before replacing the pin.
+
+### Production discovery writer
+
+`trending-production.yml` uses the production GitHub environment, its dedicated
+`TRENDING_PRODUCTION_DATABASE_URL` and `TRENDING_PRODUCTION_DATABASE_ROOT_CA`
+secrets, and an independently approved `TRENDING_PRODUCTION_TARGET_SHA256` pin.
+The connection must name the approved Supabase project (`zwbmusysibpkssnyqrws`)
+and a restricted writer login. Use a TLS-verified direct connection or the
+project's session pooler. The production database must already have the reviewed
+backend schema and writer grants. Never reuse the staging or legacy secret.
+
+On the reviewed default branch, `inspect` verifies the exact connection and SQL
+permissions without writing. Enable `TRENDING_PRODUCTION_PUBLISH_ENABLED` only
+after verifying the project, schema, reader, restore and approved target pin.
+Use manual `full` for a bounded city canary, repeat it to verify stable IDs, then
+check the hosted feed and its photo grants. Enable
+`TRENDING_PRODUCTION_SCHEDULE_ENABLED` only after the canary passes. Full discovery
+runs at 06:00 Vietnam time on Tuesdays and Fridays, existing-event rechecks on the
+other five days. Both flags are disabled unless explicitly set to `true`.
+
+The production workflow uses website adapters and verified publisher evidence;
+no test fixture, local review package, or pilot is imported. The legacy
+`scrape-events.yml` produces review artifacts only; the destructive replacement
+import remains available exclusively on a local PostgreSQL connection. All remote
+`Store` writers now require a TLS-verified connection and target pin. The production
+project also requires explicit production website-writer mode, so a staging job
+cannot write there even if configured with a production URL and pin. Stop the
+production publication flag and scheduled flag immediately if any target, data,
+image, or coverage check fails. The Friday inbox and push workers are independent.
+
+Before setting the production pin, use the independently verified project's
+restricted writer connection and trust bundle from the protected shell. Omit any
+existing pin only for this read-only fingerprint discovery command:
+
+```sh
+env -u LO_DISCOVERY_DATABASE_TARGET python -m trending.coverage \
+  --require-verified-tls --check-collector-writes
+```
+
+Compare the endpoint and database identity with the backend's independently
+verified production binding. Record the printed SHA-256 as the approved production
+pin, then repeat the check with `--require-target-match`. For local rehearsal, set
+`DATABASE_URL` to a fresh disposable local database with the reviewed backend
+schema, never the production URL, and run the current publisher adapter:
+
+```sh
+python -m trending --browser --sources ticketbox --city hanoi --limit 1 --write-db
+```
+
+Run it twice against the same isolated database; compare item/observation IDs,
+source URLs, times, credits and grants. Repeat for HCMC and Da Nang. The release
+canary must also be verified by the backend reader. In production, run manual mode
+`full` for one city at a time only after the protected production environment gate
+is approved. The `full` mode may accept multiple legitimate events, so treat the
+job receipts as the complete batch to review.

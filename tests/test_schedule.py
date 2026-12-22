@@ -209,6 +209,8 @@ class ScheduleTests(unittest.TestCase):
 
     def test_website_cleanup_does_not_touch_provider_reservations(self):
         with patch('trending.store.psycopg.connect') as connect:
+            connect.return_value.info.host = 'localhost'
+            connect.return_value.info.hostaddr = '127.0.0.1'
             store = Store('test-only')
             execute = connect.return_value.execute
             execute.reset_mock()
