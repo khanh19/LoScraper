@@ -1,8 +1,9 @@
 # Image provenance and fallback policy
 
 The collector no longer treats a source-wide boolean as reuse permission.
-`trending/image_permissions.json` is the reviewed permission registry. It is
-currently empty: **no publisher images are approved**.
+`trending/image_permissions.json` lists reviewed grants and explicit withdrawals.
+An empty file containing `[]` grants no new image rights. It leaves existing
+database grants intact, including grants reviewed separately for QA.
 
 A permission record requires a stable `id`, `source_slug`, `scope` (`asset` or
 `publisher`), `creator`, `license_name`, HTTPS `license_url`, HTTPS `evidence_url`,
@@ -12,9 +13,17 @@ withdraw a grant. Do not grant an entire shared CDN merely because it hosts a
 publisher's files; prefer exact-asset grants. An accessible URL is not permission.
 
 The adapter must independently establish the image belongs to this observation.
-Roundup entries never inherit the article-wide Open Graph image. Import synchronizes
-permission records; removals/revocations immediately hide existing linked images
-without deleting source evidence. The API joins the selected website observation's
+Roundup entries never inherit the article-wide Open Graph image. Omitting a record does
+not withdraw it. To withdraw an image, retain the complete reviewed record
+with `revoked: true` and sync it. The API then hides the linked image.
+A retired ID cannot be reused. A new approval needs a fresh ID and review.
+A refreshed observation still needs its own verified image association and
+applicable permission. When the local manifest omits a grant, the writer checks
+the database policy already linked to that observation. The event identity, source
+URL, entry key, exact image URL and verified association must still match. A changed
+asset or moved page requires a fresh match. An optional `expires_at` must be a valid
+future timestamp for the writer to authorize the image. Withdraw the grant explicitly
+to remove images from stored cards immediately. The API joins the selected website observation's
 permission, not a supporting social post. Optional `image_credit` fields are
 additive; older clients keep their existing fields.
 

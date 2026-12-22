@@ -3,15 +3,17 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from datetime import date, datetime, time, timedelta
 from itertools import zip_longest
 from pathlib import Path
 from typing import NotRequired, TypedDict
 from urllib.parse import urljoin, urlsplit
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Tag
 
+from trending.calendar_queue import CalendarQueue
+from trending.danang_hours import daily_sessions
 from .dates import MONTHS, iso_occurrence, plain, schedule_occurrences, ticketbox_sessions, weekly
 from .http import FetchError, PublicClient, fetch_failure_reason
 from .model import (
@@ -46,7 +48,8 @@ def meta(soup, key):
     return node.get("content", "") if node else ""
 
 
-def category(text):
+def category(text: str) -> str:
+    """Keep common Vietnamese and English event labels in the same category."""
     value = folded(text)
     if re.search(
         r"\b(?:giai chay|marathon|bong ro|bong da|the thao|watch party|pickleball|quan vot|co vua"
@@ -62,7 +65,7 @@ def category(text):
         ("restaurant", r'\b(?:quan an|nha hang|am thuc|restaurants?|eatery|quan pho|quan bun|banh mi|bot chien|banh cuon|buffet)\b'),
         ("nightlife", r'club|nightlife|night club'),
         ("bar", r'\bbar\b|cocktail|beer|bia'),
-        ("music", r'concert|nhac|music|live show|birthday show|dj|jazz'),
+        ("music", r'concert|nhac|music|\blive ?show\b|birthday show|dj|jazz'),
         ("culture", r'trien lam|exhibition|gallery|bao tang|museum|film|phim|nha hat|theater|le hoi|festival|phong doc|thap sang cay thong|nghe thuat|trung bay|kich thieu nhi|\b(?:san khau kich|vo kich|kich noi|ballet)\b|dance|ecstatic'),
         ("experience", r'trai nghiem|experience|walking tour|city tour|tham quan|fanmeeting')]:
         if re.search(pattern, value):
@@ -91,14 +94,20 @@ class Adapter:
         self.slug, self.config = slug, config
         self.hosts = set(config["hosts"])
 
-    def links(self, soup, base):
+    def _detail_url(self, card: Tag, base: str) -> str | None:
+        try:
+            target = canonical(urljoin(base, str(card["href"])))
+        except ValueError:
+            return None
+        parts = urlsplit(target)
+        return target if parts.hostname in self.hosts and re.search(self.link_pattern, parts.path) else None
+
+    def links(self, soup: Tag, base: str) -> Iterator[str]:
+        """Yield each allowed detail URL once in publisher order."""
         seen = set()
-        for a in soup.select('a[href]'):
-            try:
-                url = canonical(urljoin(base, a["href"]))
-            except ValueError:
-                continue
-            if urlsplit(url).hostname in self.hosts and re.search(self.link_pattern, urlsplit(url).path) and url not in seen:
+        for card in soup.select('a[href]'):
+            url = self._detail_url(card, base)
+            if url and url not in seen:
                 seen.add(url)
                 yield url
 
@@ -195,7 +204,33 @@ class Adapter:
 
 
 class Ticketbox(Adapter):
-    def public_listing_links(self, client, city_hint=None):
+    UNAVAILABLE = frozenset({"sold_out", "not_open_for_registration_yet", "not_open_for_sale_yet"})
+
+    def homepage_links(self, *, client: PublicClient, seed: str, known: Sequence[str]) -> list[str]:
+        """Spend spare detail reads on dated city cards, never on presale banners."""
+        page = client.get(seed, self.hosts, render=True)
+        seen = {urlsplit(link).path.rsplit("-", 1)[-1] for link in known}
+        additions: list[str] = []
+        for anchor in page.select("a[href]"):
+            label = anchor.get_text(" ", strip=True)
+            city_label, _, date_label = label.partition("•")
+            if not re.search(r"\d", date_label) or not city_from_address(city_label):
+                continue
+            try:
+                url = canonical(urljoin(seed, str(anchor["href"])))
+            except ValueError:
+                continue
+            parts = urlsplit(url)
+            if parts.hostname not in self.hosts or not re.fullmatch(self.link_pattern, parts.path):
+                continue
+            event_id = parts.path.rsplit("-", 1)[-1]
+            if event_id not in seen:
+                seen.add(event_id)
+                additions.append(url)
+        return additions
+
+    def public_listing_links(self, client: PublicClient, city_hint: str | None = None) -> list[str]:
+        """Use on-sale results first, leaving address verification to each detail page."""
         host = "api-v2.ticketbox.vn"
         url = f"https://{host}/gin/api/v2/discovery/onsale-sections/newly-on-sale"
         data = client.get(url, {host}, json_response=True).get("data")
@@ -266,18 +301,15 @@ class Ticketbox(Adapter):
             c.reasons.append("outside_supported_cities")
         elif (api_city := city_from_address(address)) and c.city_slug and api_city != c.city_slug:
             c.reasons.append("venue_city_conflict")
-        sessions = []
-        for row in data.get("showings") or []:
-            start, end = row.get("startTime"), row.get("endTime")
-            occurrence = iso_occurrence(start, end) if start and end else None
-            if not occurrence or row.get("status") in {"cancelled", "canceled", "postponed"}:
-                c.reasons.append("unresolved_individual_sessions")
-                return c
-            sessions.append(occurrence)
-        if not sessions:
+        if data.get("status") in self.UNAVAILABLE:
+            return self._hold_unavailable(c)
+        sessions = self._bookable_sessions(data.get("showings"), now)
+        if sessions is None:
             c.reasons.append("unresolved_individual_sessions")
             return c
-        c.occurrences = self._exclude_multi_show_windows(sessions)
+        if not sessions:
+            return self._hold_unavailable(c)
+        c.occurrences = sessions
         if event_id == "23759":
             c.occurrences = self._van_mieu_tour_sessions(c.occurrences)
         if self._has_admission_windows(data, c.occurrences):
@@ -289,6 +321,51 @@ class Ticketbox(Adapter):
             c.category = next((categories[value] for value in (data.get("categoriesV2") or [])
                                if value in categories), "")
         return c
+
+    def _bookable_sessions(self, rows: object, now: datetime | None) -> list[Occurrence] | None:
+        """Separate incomplete evidence (None) from explicitly unavailable performances ([])."""
+        if not isinstance(rows, list) or not rows:
+            return None
+        sessions: list[Occurrence] = []
+        unavailable: set[tuple[str, str]] = set()
+        for row in rows:
+            if not isinstance(row, dict) or row.get("status") in {"cancelled", "canceled", "postponed"}:
+                return None
+            start, end = row.get("startTime"), row.get("endTime")
+            if not isinstance(start, str) or not isinstance(end, str) or not parse_time(end):
+                return None
+            occurrence = iso_occurrence(start, end)
+            if not occurrence:
+                return None
+            sessions.append(occurrence)
+            if row.get("status") in self.UNAVAILABLE or self._season_pass(occurrence, row.get("ticketTypes")):
+                unavailable.add((occurrence.starts_at, occurrence.ends_at))
+        # Detect aggregate booking windows before removing sold-out performances.
+        shows = self._exclude_multi_show_windows(sessions)
+        valid = [slot for slot in shows if (slot.starts_at, slot.ends_at) not in unavailable]
+        if unavailable and now and not any(datetime.fromisoformat(slot.ends_at) > now for slot in valid):
+            return []
+        return valid
+
+    @staticmethod
+    def _season_pass(slot: Occurrence, tickets: object) -> bool:
+        """A season ticket can start before the first remaining game in a tournament."""
+        duration = datetime.fromisoformat(slot.ends_at) - datetime.fromisoformat(slot.starts_at)
+        if duration <= timedelta(days=1) or not isinstance(tickets, list) or not tickets:
+            return False
+        return all(
+            isinstance(ticket, dict)
+            and isinstance(ticket.get("name"), str)
+            and re.match(r"^(ve mua|season pass)\b", folded(ticket["name"])) is not None
+            for ticket in tickets
+        )
+
+    @staticmethod
+    def _hold_unavailable(event: Candidate) -> Candidate:
+        """Withhold a stale booking window until sales resume, without cancelling the event."""
+        event.occurrences = []
+        event.reasons.extend(("ticket_sales_unavailable", CONFIRMED_SCHEDULE_CONFLICT))
+        return event
 
     @staticmethod
     def _van_mieu_tour_sessions(sessions: list[Occurrence]) -> list[Occurrence]:
@@ -352,11 +429,14 @@ class Ticketbox(Adapter):
         return False
 
     @staticmethod
-    def _exclude_multi_show_windows(sessions):
+    def _exclude_multi_show_windows(sessions: list[Occurrence]) -> list[Occurrence]:
         # An outer booking window can appear in the same list as real shows.
         # Require shorter shows to match both endpoints and leave a gap.
         day = timedelta(days=1)
-        periods = [(parse_time(slot.starts_at), parse_time(slot.ends_at), slot) for slot in sessions]
+        periods = [
+            (datetime.fromisoformat(slot.starts_at), datetime.fromisoformat(slot.ends_at), slot)
+            for slot in sessions
+        ]
         short = sorted({(start, end) for start, end, slot in periods
                         if slot.precision == 'time' and end - start <= day})
         verified = []
@@ -407,6 +487,14 @@ class Ticketbox(Adapter):
 class Grapevine(Adapter):
     content_selector = ".td-post-text-content"
     link_pattern = r"/(?:vi/)?20\d{2}/\d{2}/[^/]+/?$"
+
+    def links(self, soup: Tag, base: str) -> Iterator[str]:
+        """Read the publisher's city tabs before older open calls consume the budget."""
+        links: list[str] = []
+        for tab in soup.select(".tabcontents .wpb_tab"):
+            links.extend(super().links(tab, base))
+        links.extend(super().links(soup, base))
+        return iter(dict.fromkeys(links))
 
     def fetch(self, client, url):
         try:
@@ -584,7 +672,7 @@ class Nightlife(Adapter):
         # entire paragraph does not start with Address. Use explicit lines only.
         addresses = set()
         for line in body.get_text('\n', strip=True).splitlines():
-            if re.match(r'^Address\s*:', line, re.I):
+            if re.match(r'^(?:→\s*)?Address\s*:', line, re.I):
                 address = line.split(':', 1)[-1].strip()
                 if city_from_address(address):
                     addresses.add(address)
@@ -632,13 +720,15 @@ class LifeOfDaNang(Adapter):
     content_selector = 'main'
     link_pattern = r'^/(?:vi/)?(?:danang/[^/]+|weekly(?:/[^/]+)?)$'
 
-    def links(self,soup,base):
-        links=list(super().links(soup.select_one('main') or soup,base))
+    def links(self, soup: Tag, base: str) -> Iterator[str]:
+        """Retain the weekly page itself because its entries also contain event details."""
+        links = list(super().links(soup.select_one('main') or soup, base))
         if urlsplit(base).path.rstrip('/') in {'/weekly','/vi/weekly'}:
-            links.insert(0,base)
+            links.insert(0, base)
         return iter(dict.fromkeys(links))
 
-    def calendar_seeds(self, now):
+    def calendar_seeds(self, now: datetime) -> Iterator[str]:
+        """The 30-day window can span up to three calendar months."""
         today = now.astimezone(ICT).date()
         end = today + timedelta(days=30)
         month = today.replace(day=1)
@@ -646,16 +736,25 @@ class LifeOfDaNang(Adapter):
             yield f'https://lifeofdanang.com/vi/danang/thang/{month:%Y-%m}'
             month = (month + timedelta(days=32)).replace(day=1)
 
-    def calendar_links(self, soup, url, now):
+    def calendar_links(self, soup: BeautifulSoup, url: str, now: datetime) -> list[str] | None:
+        """Return one month in budget order for a standalone calendar inspection."""
+        queue = CalendarQueue()
+        if self.queue_calendar(soup=soup, url=url, now=now, queue=queue):
+            return queue.ordered([])
+        return None
+
+    def queue_calendar(
+        self, *, soup: BeautifulSoup, url: str, now: datetime, queue: CalendarQueue,
+    ) -> bool:
+        """Classify dated cards across months before applying the shared page cap."""
         match = re.fullmatch(r'/vi/danang/thang/(\d{4})-(\d{2})/?', urlsplit(url).path)
         if not match:
-            return None
+            return False
         year, month = map(int, match.groups())
         today = now.astimezone(ICT).date()
-        week, planning, other = [], [], []
         found_calendar = False
         for section in soup.select('main section:has(> h2)'):
-            heading = folded(section.find('h2', recursive=False).get_text(' ', strip=True))
+            heading = folded(section.select(':scope > h2')[0].get_text(' ', strip=True))
             day_match = re.fullmatch(r'(?:thu \w+|chu nhat) (\d{1,2}) thang (\d{1,2})', heading)
             if day_match and int(day_match[2]) == month:
                 try:
@@ -666,14 +765,13 @@ class LifeOfDaNang(Adapter):
                 days = (day - today).days
                 if days > 30:
                     continue
-                bucket = other if days < 0 else week if days < 7 else planning
-                bucket.extend(self.links(section, url))
+                for card in section.select('a[href]'):
+                    detail = self._detail_url(card, url)
+                    if detail:
+                        queue.add(days=days, url=detail, label=card.get_text(' ', strip=True))
             elif heading.startswith('hang tuan trong thang'):
-                other.extend(self.links(section, url))
-        if not found_calendar:
-            return None
-        ordered = [link for pair in zip_longest(week, planning) for link in pair if link]
-        return list(dict.fromkeys(ordered + other))
+                queue.archive.extend(self.links(section, url))
+        return found_calendar
 
     def parse_many(self,soup,url,now):
         if urlsplit(url).path.rstrip('/') in {'/weekly','/vi/weekly'}:
@@ -687,6 +785,14 @@ class LifeOfDaNang(Adapter):
         if events and all(e.get('name')==events[0].get('name') and e.get('location')==events[0].get('location') for e in events):
             c.occurrences=[o for e in events if (o:=iso_occurrence(str(e.get('startDate','')),e.get('endDate')))]
             split_sessions = self._visible_daily_sessions(soup, c.occurrences)
+            if split_sessions is None and len(events) == 1:
+                event = events[0]
+                split_sessions = daily_sessions(
+                    soup=soup,
+                    description=str(event.get("description") or ""),
+                    start=str(event.get("startDate") or ""),
+                    end=str(event.get("endDate") or ""),
+                )
             if split_sessions == [] or self._visible_starts_conflict(soup, c.occurrences):
                 c.reasons.append(CONFIRMED_SCHEDULE_CONFLICT)
             elif split_sessions and c.status == 'active' and len(c.occurrences) == len(events) and all(
@@ -1671,6 +1777,7 @@ class CollectionSource(TypedDict):
     """Configuration fields used by the source collection loop."""
 
     seeds: list[str]
+    name: NotRequired[str]
     hosts: NotRequired[list[str]]
     detail_pages: NotRequired[list[str]]
     reviewed_detail_pages: NotRequired[list[str]]
@@ -1680,7 +1787,7 @@ class CollectionSource(TypedDict):
 def collect_source(
     slug: str,
     config: CollectionSource,
-    client: object,
+    client: PublicClient,
     now: datetime,
     limit: int = 12,
     extra_urls: Sequence[str] = (),
@@ -1699,17 +1806,24 @@ def collect_source(
     if not existing_only:
         links.extend(config.get('detail_pages', ()))
         links.extend(config.get('reviewed_detail_pages', ()))
-    if slug == 'ticketbox' and not existing_only:
+    if isinstance(adapter, Ticketbox) and not existing_only:
         heartbeat()
         try:
             public_links = adapter.public_listing_links(client)
             metrics['listing_pages'] += 1
             if public_links:
                 links.extend(public_links)
+                homepage = seeds[0] if seeds else None
                 seeds = []
+                if homepage and len(set(links)) < limit and client.browser_enabled:
+                    heartbeat()
+                    links.extend(adapter.homepage_links(client=client, seed=homepage, known=links))
+                    metrics["listing_pages"] += 1
         except Exception as exc:
             failures.append({'stage': 'listing', 'reason': fetch_failure_reason(exc)})
-    if slug == 'lifeofdanang' and not existing_only:
+    calendar = None
+    if isinstance(adapter, LifeOfDaNang) and not existing_only:
+        calendar = CalendarQueue()
         seeds = [*adapter.calendar_seeds(now), *seeds]
     seed_groups = []
     archive_only = slug == 'hoguomopera' and bool(seeds)
@@ -1718,14 +1832,19 @@ def collect_source(
         try:
             listing=adapter.fetch(client,seed)
             metrics['listing_pages']+=1
-            ordered = (adapter.calendar_links(listing, seed, now)
-                       if slug in {'lifeofdanang', 'hoguomopera'} else None)
+            if (
+                isinstance(adapter, LifeOfDaNang)
+                and calendar is not None
+                and adapter.queue_calendar(soup=listing, url=seed, now=now, queue=calendar)
+            ):
+                continue
+            ordered = adapter.calendar_links(listing, seed, now) if slug == 'hoguomopera' else None
             archive_only = archive_only and ordered == []
             if ordered is None:
                 ordered = list(adapter.links(listing, seed))
                 if slug != 'danangfantasticity':
                     # Dated listing entries first; undated links retain publisher order.
-                    dated = []
+                    dated: list[str] = []
                     for node in listing.select('article:has(time), [data-published]'):
                         dated.extend(adapter.links(node, seed))
                         parent = node.find_parent('a', href=True)
@@ -1741,7 +1860,9 @@ def collect_source(
         except Exception as exc:
             failures.append({"stage": "listing", "reason": fetch_failure_reason(exc)})
         heartbeat()
-    if len(seed_groups)>1 and slug!='danangfantasticity' and not existing_only:
+    if calendar is not None:
+        links = list(extra_urls) + calendar.ordered(links)
+    elif len(seed_groups)>1 and slug!='danangfantasticity' and not existing_only:
         # Give category listings a share of the bounded detail-page budget.
         # Homepage ordering must not consume every slot before sports/workshops.
         links = list(extra_urls) + [u for row in zip_longest(*seed_groups) for u in row if u]

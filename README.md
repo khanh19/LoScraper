@@ -91,7 +91,13 @@ The **[dated status matrix](docs/tool-status.md)** records live results, failed 
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-Database tests are skipped without an explicitly configured disposable PostgreSQL test database. See the [full test setup](docs/teammate-setup.md#8-run-checks-and-interpret-the-results) for persistence tests, browser suites, and prerequisites. Never run destructive tests against your preview or shared database.
+Every pull request and main push runs the offline suite and an independent PostgreSQL 16 writer check.
+The writer check uses session-local tables for image withdrawals, transaction rollback and run receipts.
+It requires no repository secrets. Run it locally with a disposable loopback database named
+`lo_trending_test` and `LO_TEST_POSTGRES_PORT=5432 python -m unittest -v scripts.check_postgres_writer.WriterChecks`.
+
+Before release, also run `python scripts/ci_tests.py --postgres` with the private backend checkout
+and disposable test database. This checks the actual migrations and feed SQL that public CI cannot access. See the [full test setup](docs/teammate-setup.md#8-run-checks-and-interpret-the-results) for persistence tests, browser suites, and prerequisites. Never run destructive tests against your preview or shared database.
 
 ## Documentation
 

@@ -1,25 +1,50 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
 from hashlib import sha256
 import json
 import re
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import psycopg
-from psycopg.rows import dict_row
+from psycopg.rows import DictRow, dict_row
 from psycopg.types.json import Jsonb
 
-from .model import CONFIRMED_SCHEDULE_CONFLICT, Candidate, parse_time
+from trending.images import authorize
+from trending.model import CONFIRMED_SCHEDULE_CONFLICT, Candidate, parse_time
 
 
 SOURCE_UPSERT = """INSERT INTO discovery_sources(slug,name,enabled,platform) VALUES (%s,%s,%s,%s)
 ON CONFLICT(slug) DO UPDATE SET name=excluded.name,enabled=excluded.enabled,platform=excluded.platform"""
 
-IMAGE_PERMISSIONS_REVOKE = 'UPDATE discovery_image_permissions SET revoked=true WHERE NOT (id=ANY(%s::text[]))'
+# A withdrawn ID stays withdrawn even when an older collector retries its import.
+IMAGE_PERMISSION_UPSERT = """
+INSERT INTO discovery_image_permissions (id, policy, revoked)
+VALUES (%s, %s, %s)
+ON CONFLICT (id) DO UPDATE
+SET policy = excluded.policy, revoked = excluded.revoked
+WHERE NOT discovery_image_permissions.revoked
+  AND (
+    excluded.revoked
+    OR (excluded.policy->>'reviewed_at')::timestamptz
+       > (discovery_image_permissions.policy->>'reviewed_at')::timestamptz
+  )
+"""
 
-IMAGE_PERMISSION_UPSERT = """INSERT INTO discovery_image_permissions(id,policy,revoked) VALUES (%s,%s,%s)
-ON CONFLICT(id) DO UPDATE SET policy=excluded.policy,revoked=excluded.revoked"""
+# Reuse only the exact approval already linked to this observation. A publisher
+# grant on another page must never authorize a new attachment during refresh.
+PRIOR_IMAGE_POLICY = """
+SELECT permission.policy
+FROM discovery_observations AS observation
+JOIN discovery_image_permissions AS permission
+  ON permission.id = observation.facts->>'image_permission_id'
+WHERE observation.id = %s
+  AND observation.image_url = %s
+  AND observation.facts->>'image_association_verified' = 'true'
+  AND NOT permission.revoked
+  AND permission.policy->>'id' = permission.id
+"""
 
 REFRESH_TARGETS = """SELECT o.source_url,o.entry_key,i.city_slug,o.verified_at
 FROM discovery_observations o JOIN discovery_items i ON i.id=o.item_id
@@ -79,8 +104,8 @@ ITEM_CLEANUP = "DELETE FROM discovery_items WHERE updated_at < now() - interval 
 # Use the collector's statements to check its grants without executing writes.
 WEBSITE_COLLECTION_PLANS = (
     ('source_registration', SOURCE_UPSERT),
-    ('image_permission_revoke', IMAGE_PERMISSIONS_REVOKE),
     ('image_permission_upsert', IMAGE_PERMISSION_UPSERT),
+    ('prior_image_policy', PRIOR_IMAGE_POLICY),
     ('refresh_selection', REFRESH_TARGETS),
     ('place_match', PLACE_MATCH),
     ('item_update', ITEM_UPDATE),
@@ -99,14 +124,14 @@ class DatabaseTargetError(ValueError):
     pass
 
 
-def validate_expected_target(expected):
+def validate_expected_target(expected: str | None) -> None:
     if not expected:
         raise DatabaseTargetError('missing_database_target')
     if not re.fullmatch(r'[a-f0-9]{64}', expected):
         raise DatabaseTargetError('invalid_database_target')
 
 
-def database_target(db, expected=None):
+def database_target(db: psycopg.Connection[DictRow], expected: str | None = None) -> str:
     """Identify the connected endpoint and login without exposing connection values."""
     info = db.info
     identity = ['lo-discovery-target-v1', info.host.lower().rstrip('.'), info.port, info.dbname, info.user]
@@ -117,7 +142,7 @@ def database_target(db, expected=None):
 
 
 class Store:
-    def __init__(self, url, *, expected_target=None):
+    def __init__(self, url: str, *, expected_target: str | None = None) -> None:
         self.url = url
         self.expected_target = expected_target
         if expected_target is not None:
@@ -129,7 +154,7 @@ class Store:
             self.initial_reconnect = True
             self.db = self._connect()
 
-    def _connect(self):
+    def _connect(self) -> psycopg.Connection[DictRow]:
         db = psycopg.connect(self.url, connect_timeout=10, autocommit=True, row_factory=dict_row)
         try:
             if self.expected_target is not None:
@@ -145,24 +170,47 @@ class Store:
         self.db.close()
         self.db = self._connect()
 
-    def close(self):
+    def close(self) -> None:
         self.db.close()
 
     def register(self, slug, name, enabled, platform="web"):
         self.db.execute(SOURCE_UPSERT,
             (slug,name,enabled,platform))
 
-    def sync_image_permissions(self, records):
+    def sync_image_permissions(self, records: list[dict[str, object]]) -> None:
+        """Only explicit withdrawals may change grants managed outside this import."""
+        if not records:
+            return
+
         with self.db.transaction():
-            self.db.execute(IMAGE_PERMISSIONS_REVOKE,([p['id'] for p in records],))
-            for p in records:
-                self.db.execute(IMAGE_PERMISSION_UPSERT,
-                    (p['id'],Jsonb(p),bool(p.get('revoked',False))))
+            # Match parse_time for reviews without an offset, without changing the pooled session.
+            self.db.execute("SET LOCAL TIME ZONE 'Asia/Ho_Chi_Minh'")
+            for record in records:
+                self.db.execute(
+                    IMAGE_PERMISSION_UPSERT,
+                    (record["id"], Jsonb(record), record.get("revoked", False)),
+                )
 
     def refresh_targets(self, slug, now, city=None):
         """Existing website observations only; oldest checks first, no provider calls."""
         return self.db.execute(REFRESH_TARGETS,
             (slug,city,city,now,now,now,now,now)).fetchall()
+
+    def _reviewed_photo(
+        self, *, candidate: Candidate, observation_id: UUID, now: datetime
+    ) -> Candidate:
+        """Recheck a database approval when this run has only a partial manifest."""
+        if candidate.image_permitted or not candidate.image_association_verified or not candidate.image_url:
+            return candidate
+
+        row = self.db.execute(PRIOR_IMAGE_POLICY, (observation_id, candidate.image_url)).fetchone()
+        if not row:
+            return candidate
+
+        # Keep the caller's candidate independent of this database's permissions.
+        refreshed = replace(candidate)
+        authorize(refreshed, now, [row["policy"]])
+        return refreshed
 
     def upsert(self, c: Candidate, now: datetime):
         reasons = c.validate(now)
@@ -195,10 +243,13 @@ class Store:
             if known and c.entry_key and c.kind == 'place' and known['published_at']:
                 # A rotating roundup date cannot rejuvenate an existing entry.
                 if parse_time(c.published_at) > known['published_at']:
-                    from dataclasses import replace
                     c = replace(c,published_at=known['published_at'].isoformat())
                     if c.validate(now):
                         raise ValueError('stale_roundup_evidence')
+            if known and not moving and known["fingerprint"] == p["fingerprint"]:
+                c = self._reviewed_photo(candidate=c, observation_id=known["id"], now=now)
+                if c.image_permitted:
+                    p["image_url"] = c.image_url
             if moving:
                 self.db.execute("""UPDATE discovery_observations SET source_url=%s,entry_key=%s
                     WHERE id=%s""", (c.source_url,c.entry_key,known['id']))
@@ -266,14 +317,28 @@ class Store:
                  c.replaces_source_url, previous_identity, now, now))
             return result.rowcount == 1
 
-    def start_run(self, sources, cities, source='__run__', parent_id=None):
+    def start_run(
+        self,
+        sources: list[str],
+        cities: list[str],
+        source: str = "__run__",
+        parent_id: str | None = None,
+    ) -> str:
         run_id = str(uuid4())
         self.db.execute(RUN_INSERT,
             (run_id,source,cities[0] if len(cities)==1 else None,cities,sources,
              Jsonb({'parent_id':parent_id} if parent_id else {})))
         return run_id
 
-    def progress(self, run_id, accepted, rejected, failed, diagnostics, status='running'):
+    def progress(
+        self,
+        run_id: str,
+        accepted: int,
+        rejected: int,
+        failed: int,
+        diagnostics: dict[str, object],
+        status: str = "running",
+    ) -> None:
         self.db.execute(RUN_PROGRESS,
             (accepted,rejected,failed,Jsonb(diagnostics),status,status,run_id))
 
