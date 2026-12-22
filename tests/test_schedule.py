@@ -105,7 +105,9 @@ class ScheduleTests(unittest.TestCase):
         """
         base_args = '-m trending.coverage --require-verified-tls --check-collector-writes'
         cases = (
-            ('workflow_dispatch', 'check-staging', 'stage', '', base_args),
+            ('workflow_dispatch', 'refresh', 'stage', 'stage-pin', base_args + ' --require-target-match'),
+            ('workflow_dispatch', 'full', 'stage', 'stage-pin', base_args + ' --require-target-match'),
+            ('workflow_dispatch', 'check-staging', 'stage', 'stage-pin', base_args),
             ('workflow_dispatch', 'inspect-scheduled', 'scheduled', 'pin', base_args),
             ('workflow_dispatch', 'check-scheduled', 'scheduled', 'pin', base_args + ' --require-target-match'),
             ('schedule', 'full', 'scheduled', 'pin', base_args + ' --require-target-match'),
@@ -125,6 +127,7 @@ class ScheduleTests(unittest.TestCase):
                         'MODE': mode,
                         'INPUT_PILOT': 'false',
                         'STAGING_DATABASE_URL': 'stage',
+                        'STAGING_DATABASE_TARGET': 'stage-pin',
                         'SCHEDULE_DATABASE_URL': 'scheduled',
                         'SCHEDULE_DATABASE_TARGET': 'pin',
                         'GITHUB_STEP_SUMMARY': str(summary),
