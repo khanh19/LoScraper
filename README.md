@@ -156,6 +156,22 @@ collection. The writer checks the fingerprint again on reconnect. Leave the
 scheduled workflow disabled during the transition. If the target changes, stop
 writes and repeat the read-only comparison before replacing the pin.
 
+### Prepare public launch content
+
+Run `node scripts/public-release.cjs reviewed.json > candidate.json` outside the
+tracked tree or redirect to a protected temporary directory. Review the output and
+record its SHA-256 in the release decision. A checksum proves file identity only.
+Khánh must approve the exact package, including venue identity, rights, links,
+dates and any session changes. Never export a table or send a database URL.
+
+The input has two arrays, `events` and `venues`. See the field examples in
+`scripts/public-release.test.cjs`. Use a single upcoming session per verified
+web event. Hold multi-session or conflicting records for review. Event cards
+without approved assets use the editorial layout. Do not add engagement metrics.
+The pinned three Plans and twelve photos are candidates for review. Renew the
+evidence and hashes together when stale. An empty pair of arrays is useful for
+a Plans rehearsal only. It cannot qualify a release.
+
 ### Production discovery writer
 
 `trending-production.yml` uses the production GitHub environment, its dedicated
