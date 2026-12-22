@@ -70,6 +70,36 @@ jobs:
             *) echo 'Unexpected production mode.' >&2; exit 1 ;;
           esac
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
+      - name: Install media test dependency
+        if: contains(fromJSON('["full", "refresh"]'), steps.mode.outputs.mode)
+        timeout-minutes: 7
+        shell: bash
+        run: |
+          if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; then
+            exit 0
+          fi
+          # Use the signed Ubuntu archive for this install. Runner images may
+          # load a regional mirror from several differently named source files.
+          source /etc/os-release
+          ubuntu_sources="$RUNNER_TEMP/lo-media.sources"
+          printf '%s\n' \
+            'Types: deb' \
+            'URIs: https://archive.ubuntu.com/ubuntu/' \
+            "Suites: ${VERSION_CODENAME:?} $VERSION_CODENAME-updates" \
+            'Components: main universe' \
+            'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' \
+            '' \
+            'Types: deb' \
+            'URIs: https://security.ubuntu.com/ubuntu/' \
+            "Suites: $VERSION_CODENAME-security" \
+            'Components: main universe' \
+            'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' > "$ubuntu_sources"
+          apt_options=(-o "Dir::Etc::sourcelist=$ubuntu_sources" -o Dir::Etc::sourceparts=-
+                       -o Acquire::Languages=none -o Acquire::Retries=2 -o Acquire::https::Timeout=15)
+          sudo apt-get "${apt_options[@]}" --no-list-cleanup update
+          sudo apt-get "${apt_options[@]}" install -y --no-install-recommends ffmpeg
+          command -v ffmpeg
+          command -v ffprobe
       - run: python scripts/ci_tests.py
         if: contains(fromJSON('["full", "refresh"]'), steps.mode.outputs.mode)
       - run: python -m playwright install --with-deps chromium
