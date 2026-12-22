@@ -156,3 +156,17 @@ Next: identify the Google Cloud project/quotas without exposing its key; review
 and correct the failed social inputs in a separately bounded pilot; enable only
 sources with successful, event-specific evidence. Retain the existing free-only
 gates and re-inspect the dashboard before refreshing its receipt.
+
+### Ticketbox coverage and availability
+
+On a full browser run, the on-sale feed gets first choice. If it leaves room
+under the existing detail limit, the collector renders the homepage once and
+uses dated city cards for additional event IDs. A listing is only a lead.
+The event page and matching schedule response still decide eligibility.
+A homepage error is reported separately and the on-sale links are retained.
+Daily rechecks only revisit stored URLs.
+
+When the publisher marks a performance sold out or sales have not opened,
+the collector omits that performance. A fully unavailable event goes on a
+temporary hold. A later verified schedule can restore it without issuing a
+cancellation notice. A listing does not guarantee ticket availability.

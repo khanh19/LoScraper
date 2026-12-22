@@ -91,7 +91,13 @@ The **[dated status matrix](docs/tool-status.md)** records live results, failed 
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-Database tests are skipped without an explicitly configured disposable PostgreSQL test database. See the [full test setup](docs/teammate-setup.md#8-run-checks-and-interpret-the-results) for persistence tests, browser suites, and prerequisites. Never run destructive tests against your preview or shared database.
+Every pull request and main push runs the offline suite and an independent PostgreSQL 16 writer check.
+The writer check uses session-local tables for image withdrawals, transaction rollback and run receipts.
+It requires no repository secrets. Run it locally with a disposable loopback database named
+`lo_trending_test` and `LO_TEST_POSTGRES_PORT=5432 python -m unittest -v scripts.check_postgres_writer.WriterChecks`.
+
+Before release, also run `python scripts/ci_tests.py --postgres` with the private backend checkout
+and disposable test database. This checks the actual migrations and feed SQL that public CI cannot access. See the [full test setup](docs/teammate-setup.md#8-run-checks-and-interpret-the-results) for persistence tests, browser suites, and prerequisites. Never run destructive tests against your preview or shared database.
 
 ## Documentation
 
@@ -137,6 +143,14 @@ verify the project and role independently before replacing the pin.
 It covers the login as well as the host, port and database. It is distinct from
 the scheduled writer's pin. Leave it unset to block manual staging writes.
 
+A matching pin only verifies the destination. Before the first hosted refresh,
+verify the empty-manifest and attribution regressions from #30 and #35 on the
+combined candidate, using the disposable database checks from #33. Replay one
+event per city twice and confirm stable IDs, image permissions and source URLs.
+If a refresh changes unrelated grants, stop publication and restore the
+affected batch from the pre-run snapshot. Keep the hourly reminder owner and
+both Friday notification settings independent of the collector.
+
 Both full and refresh runs verify TLS, grants and the expected target before
 collection. The writer checks the fingerprint again on reconnect. Leave the
 scheduled workflow disabled during the transition. If the target changes, stop
@@ -157,3 +171,58 @@ without approved assets use the editorial layout. Do not add engagement metrics.
 The pinned three Plans and twelve photos are candidates for review. Renew the
 evidence and hashes together when stale. An empty pair of arrays is useful for
 a Plans rehearsal only. It cannot qualify a release.
+
+### Production discovery writer
+
+`trending-production.yml` uses the production GitHub environment, its dedicated
+`TRENDING_PRODUCTION_DATABASE_URL` and `TRENDING_PRODUCTION_DATABASE_ROOT_CA`
+secrets, and an independently approved `TRENDING_PRODUCTION_TARGET_SHA256` pin.
+The connection must name the approved Supabase project (`zwbmusysibpkssnyqrws`)
+and a restricted writer login. Use a TLS-verified direct connection or the
+project's session pooler. The production database must already have the reviewed
+backend schema and writer grants. Never reuse the staging or legacy secret.
+
+On the reviewed default branch, `inspect` verifies the exact connection and SQL
+permissions without writing. Enable `TRENDING_PRODUCTION_PUBLISH_ENABLED` only
+after verifying the project, schema, reader, restore and approved target pin.
+Use manual `full` for a bounded city canary, repeat it to verify stable IDs, then
+check the hosted feed and its photo grants. Enable
+`TRENDING_PRODUCTION_SCHEDULE_ENABLED` only after the canary passes. Full discovery
+runs at 06:00 Vietnam time on Tuesdays and Fridays, existing-event rechecks on the
+other five days. Both flags are disabled unless explicitly set to `true`.
+
+The production workflow uses website adapters and verified publisher evidence;
+no test fixture, local review package, or pilot is imported. The legacy
+`scrape-events.yml` produces review artifacts only; the destructive replacement
+import remains available exclusively on a local PostgreSQL connection. All remote
+`Store` writers now require a TLS-verified connection and target pin. The production
+project also requires explicit production website-writer mode, so a staging job
+cannot write there even if configured with a production URL and pin. Stop the
+production publication flag and scheduled flag immediately if any target, data,
+image, or coverage check fails. The Friday inbox and push workers are independent.
+
+Before setting the production pin, use the independently verified project's
+restricted writer connection and trust bundle from the protected shell. Omit any
+existing pin only for this read-only fingerprint discovery command:
+
+```sh
+env -u LO_DISCOVERY_DATABASE_TARGET python -m trending.coverage \
+  --require-verified-tls --check-collector-writes
+```
+
+Compare the endpoint and database identity with the backend's independently
+verified production binding. Record the printed SHA-256 as the approved production
+pin, then repeat the check with `--require-target-match`. For local rehearsal, set
+`DATABASE_URL` to a fresh disposable local database with the reviewed backend
+schema, never the production URL, and run the current publisher adapter:
+
+```sh
+python -m trending --browser --sources ticketbox --city hanoi --limit 1 --write-db
+```
+
+Run it twice against the same isolated database; compare item/observation IDs,
+source URLs, times, credits and grants. Repeat for HCMC and Da Nang. The release
+canary must also be verified by the backend reader. In production, run manual mode
+`full` for one city at a time only after the protected production environment gate
+is approved. The `full` mode may accept multiple legitimate events, so treat the
+job receipts as the complete batch to review.

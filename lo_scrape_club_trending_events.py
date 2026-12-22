@@ -613,6 +613,8 @@ def write_db(events, source_slug=EVENT_SOURCE_SLUG):
         fail("psycopg is required for --write-db. Run: pip install -r requirements.txt", e)
 
     parsed = urlparse(db_url)
+    if parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
+        fail("Legacy imports are local only. Use python -m trending for hosted publication.")
     log_step(
         "DB import starting -> host: {}, port: {}, events: {}".format(
             parsed.hostname or "unknown",
@@ -626,6 +628,10 @@ def write_db(events, source_slug=EVENT_SOURCE_SLUG):
     try:
         log_step("DB import connecting...")
         with connect_postgres(db_url) as conn:
+            from trending.store import local_database_connection
+
+            if not local_database_connection(conn):
+                fail("Legacy imports require an actual loopback connection.")
             log_step("DB import connected, calling replace_external_events()...")
             with conn.cursor() as cur:
                 cur.execute(

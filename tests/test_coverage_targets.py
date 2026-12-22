@@ -22,7 +22,8 @@ def row(identity,reason='eligible',section='weekly',urls=()):
 def connected_feed(**overrides):
     defaults = dict(host='pool.example', port=5432, dbname='lo_feed', user='collector.project-one')
     db = MagicMock()
-    db.info = SimpleNamespace(**(defaults | overrides))
+    db.info = SimpleNamespace(**(defaults | overrides), hostaddr="203.0.113.1",
+                              get_parameters=lambda: {"sslmode": "verify-full"})
     return db
 
 
@@ -52,6 +53,32 @@ class CoverageTargets(unittest.TestCase):
         result = markdown_coverage({'hcmc': summarize(rows, 'hcmc')}, now)
         self.assertIn('| hcmc | 26 / 18 | 0 / 7 | 1 | 1 | Below target |', result)
         self.assertNotIn('https://', result)
+
+    def test_empty_city_blocks_publication_check_but_allows_recovery(self) -> None:
+        """A planning result keeps a city nonempty even when weekly inventory runs out."""
+        snapshot = {
+            "hanoi": summarize([], "hanoi"),
+            "danang": summarize([row("event", section="planning")], "danang"),
+            "hcmc": summarize([row("show")], "hcmc"),
+        }
+        for scope in (None, "all", "hanoi", "danang", "hcmc"):
+            argv = ["coverage"] + (["--require-city-coverage", scope] if scope else [])
+            with (
+                self.subTest(scope=scope),
+                patch.dict("os.environ", {"DATABASE_URL": "test"}, clear=True),
+                patch("sys.argv", argv),
+                patch("psycopg.connect"),
+                patch("trending.coverage.read_coverage", return_value=(snapshot, datetime.now(timezone.utc))),
+                redirect_stdout(StringIO()) as output,
+            ):
+                if scope in ("all", "hanoi"):
+                    with self.assertRaises(SystemExit) as failure:
+                        main()
+                    self.assertEqual(failure.exception.code, 1)
+                else:
+                    main()
+                self.assertEqual("No eligible discovery items for hanoi." in output.getvalue(),
+                                 scope in (None, "all", "hanoi"))
 
     def test_preflight_rejects_unverified_tls_before_connecting(self):
         for sslmode in ('', '?sslmode=require', '?sslmode=verify-ca'):
