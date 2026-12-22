@@ -177,7 +177,7 @@ a Plans rehearsal only. It cannot qualify a release.
 `trending-production.yml` uses the production GitHub environment, its dedicated
 `TRENDING_PRODUCTION_DATABASE_URL` and `TRENDING_PRODUCTION_DATABASE_ROOT_CA`
 secrets, and an independently approved `TRENDING_PRODUCTION_TARGET_SHA256` pin.
-The connection must name the approved Supabase project (`zwbmusysibpkssnyqrws`)
+The connection must name the approved Supabase project (`ohrlderlzycrpoesdywr`)
 and a restricted writer login. Use a TLS-verified direct connection or the
 project's session pooler. The production database must already have the reviewed
 backend schema and writer grants. Never reuse the staging or legacy secret.
