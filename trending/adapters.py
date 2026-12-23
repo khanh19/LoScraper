@@ -773,6 +773,21 @@ class LifeOfDaNang(Adapter):
                 queue.archive.extend(self.links(section, url))
         return found_calendar
 
+    def parse(self, soup, url, now):
+        """Use the event's declared photo when og:image is a generated share card."""
+        c = super().parse(soup, url, now)
+        if c.image_association_verified:
+            return c
+        event = next((o for o in structured(soup) if is_type(o, "Event")), {})
+        images = event.get("image") or []
+        for image in images if isinstance(images, list) else [images]:
+            src = image.get("url") if isinstance(image, dict) else image
+            if isinstance(src, str) and src.strip():
+                c.image_url = urljoin(url, src.strip())
+                c.image_association_verified = True
+                break
+        return c
+
     def parse_many(self,soup,url,now):
         if urlsplit(url).path.rstrip('/') in {'/weekly','/vi/weekly'}:
             from .entries import life_weekly
