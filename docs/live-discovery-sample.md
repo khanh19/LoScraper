@@ -107,3 +107,27 @@ A Plan edition can carry its reviewed `subtitle` and `area`. Each timetable
 entry can carry the stop's `activity_type` and `note`. The rehearsal writes
 these fields and checks the stop metadata in order before rolling back, so
 the preview does not lose the text and categories shown in the app.
+
+## Assemble the weekly review packet
+
+Run this after candidate evidence has been reviewed and photos are in the local cache.
+
+```sh
+python -m trending.live_discovery_weekly \
+  --as-of 2026-12-26 \
+  --theme hanoi restaurants-1 /private/path/hanoi-restaurant-evidence.json \
+  --plans /private/path/plan-drafts.json \
+  --photo-dir /private/path/reviewed-photos \
+  --output-dir /private/path/2026-W52-review
+```
+
+Repeat `--theme CITY THEME FILE` for each city and theme, using the ranking
+input format. The command writes an input digest and the outcome for every
+theme, including themes still held. Only ranked lists with ten valid venues
+enter `candidate.json`. Optional Plan drafts enter the same file and still
+require branch, timetable, and access review. The output folder must be new.
+
+Use the candidate digest from `review.json` for rehearsal. The report only
+labels a file ready for human review when photos decode and the candidate
+covers all seven categories and at least six Plans in each city. This step
+never grants approval or writes to Supabase.

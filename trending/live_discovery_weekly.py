@@ -1,0 +1,126 @@
+"""Assemble an immutable Discover review packet from evidence and draft Plans."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+
+from trending.live_discovery_rank import rank_theme, read_candidates
+from trending.live_discovery_review import read_editions, review_batch
+
+
+@dataclass(frozen=True)
+class ThemeInput:
+    """Identify the exact reviewed candidate bytes for one city and theme."""
+
+    city: str
+    theme: str
+    payload: bytes
+
+
+@dataclass(frozen=True)
+class ReviewPacket:
+    """Keep approval bytes separate from ranking results and holds."""
+
+    candidate: bytes | None
+    report: dict[str, object]
+
+
+def assemble_packet(
+    *,
+    inputs: list[ThemeInput],
+    plans: bytes | None,
+    as_of: date,
+    photo_directory: Path,
+) -> ReviewPacket:
+    """Rank all supplied themes, preserve holds and freeze the exact review bytes."""
+    ordered = sorted(inputs, key=lambda item: (item.city, item.theme))
+    identities = {(item.city, item.theme) for item in ordered}
+    if len(identities) != len(ordered):
+        raise ValueError("Supply one evidence file for each city and theme.")
+    rankings = [_rank_input(item, as_of=as_of) for item in ordered]
+    editions = []
+    for ranking in rankings:
+        edition = ranking.pop("edition")
+        if edition is not None:
+            editions.append(edition)
+    if plans is not None:
+        editions.extend(_plan_rows(plans))
+
+    week = as_of.isocalendar()
+    report: dict[str, object] = {
+        "as_of": as_of.isoformat(),
+        "week": f"{week.year}-W{week.week:02d}",
+        "status": "no_candidate_editions",
+        "theme_rankings": rankings,
+        "plan_input_sha256": hashlib.sha256(plans).hexdigest() if plans is not None else None,
+    }
+    if not editions:
+        return ReviewPacket(None, report)
+    return _attach_candidate(editions, report=report, photo_directory=photo_directory)
+
+
+def _rank_input(item: ThemeInput, *, as_of: date) -> dict[str, object]:
+    ranked = rank_theme(read_candidates(item.payload), city=item.city, theme=item.theme, as_of=as_of)
+    ranked["input_sha256"] = hashlib.sha256(item.payload).hexdigest()
+    return ranked
+
+
+def _plan_rows(payload: bytes) -> list[object]:
+    if any(edition.kind != "plan" for edition in read_editions(payload)):
+        raise ValueError("The Plan input may only contain Plans. Themes must come from ranking evidence.")
+    return json.loads(payload)
+
+
+def _attach_candidate(
+    editions: list[object],
+    *,
+    report: dict[str, object],
+    photo_directory: Path,
+) -> ReviewPacket:
+    candidate = (json.dumps(editions, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode("utf-8")
+    preflight = review_batch(candidate, photo_directory=photo_directory)
+    missing = preflight["missing_theme_categories_by_city"]
+    if not isinstance(missing, dict):
+        raise ValueError("Expected theme coverage from batch preflight.")
+    report["preflight"] = preflight
+    report["status"] = (
+        "ready_for_human_review"
+        if preflight["plan_launch_target_met"] and not any(missing.values())
+        else "coverage_incomplete"
+    )
+    return ReviewPacket(candidate, report)
+
+
+def main() -> None:
+    """Write a private weekly candidate and review report without contacting the database."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--theme", nargs=3, action="append", metavar=("CITY", "THEME", "FILE"), default=[])
+    parser.add_argument("--plans", type=Path)
+    parser.add_argument("--as-of", type=date.fromisoformat, required=True)
+    parser.add_argument("--photo-dir", type=Path, required=True)
+    parser.add_argument("--output-dir", type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        packet = assemble_packet(
+            inputs=[ThemeInput(city, theme, Path(path).read_bytes()) for city, theme, path in args.theme],
+            plans=args.plans.read_bytes() if args.plans else None,
+            as_of=args.as_of,
+            photo_directory=args.photo_dir,
+        )
+        args.output_dir.mkdir(mode=0o700)
+        if packet.candidate is not None:
+            (args.output_dir / "candidate.json").write_bytes(packet.candidate)
+        (args.output_dir / "review.json").write_text(
+            json.dumps(packet.report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
+        )
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        parser.error(str(error))
+
+
+if __name__ == "__main__":
+    main()

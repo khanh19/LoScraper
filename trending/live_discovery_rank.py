@@ -109,6 +109,23 @@ def rank_theme(candidates: list[Candidate], *, city: str, theme: str, as_of: dat
     }
 
 
+def read_candidates(payload: bytes) -> list[Candidate]:
+    """Decode reviewed venue and publisher evidence from a local candidate file."""
+    rows = json.loads(payload)
+    if not isinstance(rows, list):
+        raise ValueError("Expected an array of reviewed venue candidates.")
+    return [
+        Candidate(
+            venue=VenueEvidence(**row["venue"]),
+            reviewed_on=row["reviewed_on"],
+            theme_evidence_url=row["theme_evidence_url"],
+            independent=row["independent"],
+            mentions=tuple(Mention(**value) for value in row["mentions"]),
+        )
+        for row in rows
+    ]
+
+
 def main() -> None:
     """Rank reviewed venue evidence from a local candidate file."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -118,17 +135,7 @@ def main() -> None:
     parser.add_argument("--as-of", type=date.fromisoformat, required=True)
     args = parser.parse_args()
     try:
-        rows = json.loads(args.candidates.read_bytes())
-        candidates = [
-            Candidate(
-                venue=VenueEvidence(**row["venue"]),
-                reviewed_on=row["reviewed_on"],
-                theme_evidence_url=row["theme_evidence_url"],
-                independent=row["independent"],
-                mentions=tuple(Mention(**value) for value in row["mentions"]),
-            )
-            for row in rows
-        ]
+        candidates = read_candidates(args.candidates.read_bytes())
         result = rank_theme(candidates, city=args.city, theme=args.theme, as_of=args.as_of)
     except (OSError, KeyError, TypeError, ValueError) as error:
         parser.error(str(error))
