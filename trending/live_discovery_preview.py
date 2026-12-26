@@ -6,7 +6,7 @@ import argparse
 import hashlib
 import json
 import os
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -17,7 +17,7 @@ from psycopg.conninfo import conninfo_to_dict
 from trending.live_discovery_rehearse import edition_slug, stage_edition
 from trending.live_discovery_review import Edition, read_editions, review_batch
 from trending.live_discovery_sample import CATALOG
-from trending.plan_audience import plan_audience_hold
+from trending.plan_audience import plan_audience_expiry
 from trending.store import database_target, validate_expected_target
 
 STAGING_PROJECT = "xofbxjbrzpsocnjdsmmk"
@@ -68,6 +68,7 @@ def apply_preview(
     editions: list[Edition],
     digest: str,
     withdraw: bool,
+    review_day: date,
 ) -> str:
     """Apply one complete preview transaction without modifying shared venue or theme evidence."""
     # Take the same lock for both operations, then read the latest committed state.
@@ -102,9 +103,13 @@ def apply_preview(
     ).fetchone():
         raise ValueError("Withdraw the existing weekly preview before publishing a new one.")
 
+    expiries = [plan_audience_expiry(edition, as_of=review_day) for edition in editions]
     themes = _catalog()
-    for edition in editions:
-        stage_edition(db, edition=edition, digest=digest, themes=themes, register_missing_themes=False)
+    for edition, expiry in zip(editions, expiries, strict=True):
+        stage_edition(
+            db, edition=edition, digest=digest, themes=themes,
+            register_missing_themes=False, audience_review_until=expiry,
+        )
     return "published_to_staging"
 
 
@@ -126,12 +131,10 @@ def main() -> None:
                 raise ValueError("Publishing requires the reviewed photo cache.")
             review_batch(payload, photo_directory=args.photo_dir)
         editions = read_editions(payload)
+        review_day = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()
         if not withdraw:
-            today = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()
             for edition in editions:
-                hold = plan_audience_hold(edition, as_of=today)
-                if hold is not None:
-                    raise ValueError(f"{edition.city}/{edition.key} is held: {hold}")
+                plan_audience_expiry(edition, as_of=review_day)
         expected_target = os.environ["LO_DISCOVERY_PREVIEW_TARGET_SHA256"]
         validate_expected_target(expected_target)
         if os.environ.get("PGSERVICE"):
@@ -142,7 +145,9 @@ def main() -> None:
         ) as db:
             database_target(db, expected_target)
             verify_preview_role(db)
-            result = apply_preview(db, editions=editions, digest=args.reviewed_sha256, withdraw=withdraw)
+            result = apply_preview(
+                db, editions=editions, digest=args.reviewed_sha256, withdraw=withdraw, review_day=review_day,
+            )
     except psycopg.Error:
         parser.error("The staging database rejected the preview. The transaction was rolled back.")
     except (KeyError, OSError, TypeError, ValueError) as error:

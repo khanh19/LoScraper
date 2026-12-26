@@ -15,7 +15,7 @@ from trending.live_discovery_review import (
     Edition, PlanAccessCheck, PlanAudienceReview, PlanTrendMention, StopTiming, VenueEvidence,
 )
 from trending.live_discovery_weekly import assemble_packet
-from trending.plan_audience import plan_audience_hold
+from trending.plan_audience import plan_audience_expiry, plan_audience_hold
 
 TODAY = date(2026, 12, 26)
 SOURCE = "https://example.org/branch"
@@ -75,6 +75,24 @@ class PlanAudienceTests(unittest.TestCase):
         stale = replace(review, access=(replace(review.access[0], checked_on="2026-11-01"), *review.access[1:]))
         self.assertEqual(plan_audience_hold(replace(plan, audience=stale), as_of=TODAY),
                          "current_all_ages_access_required_at_every_stop")
+
+    def test_expiry_follows_last_supported_day(self) -> None:
+        plan = reviewed_plan()
+        review = plan.audience
+        assert review is not None
+        access = (replace(review.access[0], checked_on="2026-12-15"), *review.access[1:])
+        self.assertEqual(
+            plan_audience_expiry(replace(plan, audience=replace(review, access=access)), as_of=TODAY),
+            date(2027, 1, 14),
+        )
+        short_lived_mentions = (
+            replace(review.mentions[0], published_on="2026-11-03"),
+            replace(review.mentions[1], published_on="2026-11-04"),
+        )
+        self.assertEqual(
+            plan_audience_expiry(replace(plan, audience=replace(review, mentions=short_lived_mentions)), as_of=TODAY),
+            date(2027, 1, 2),
+        )
 
     def test_mentions_must_be_fresh_independent_and_cover_two_stops(self) -> None:
         plan = reviewed_plan()

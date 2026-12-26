@@ -185,3 +185,9 @@ The weekly compiler lists older, age-restricted, or under-sourced Plans in
 `plan_holds` and excludes them from the candidate. The staging publisher
 rechecks the same rule as of the Vietnam calendar day. Withdrawal keeps
 working for older batches regardless of this review.
+
+The staging publisher stores the earlier of the all-ages and trend evidence
+expiry dates with the exact batch digest. Deploy the matching backend review
+migration before using this path. Once the evidence expires or the batch
+digest changes, the Plan drops out of Discover while its normal detail and
+Saved access follow the existing rules.

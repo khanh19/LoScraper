@@ -7,6 +7,7 @@ import json
 import math
 import os
 import re
+from datetime import date
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -82,6 +83,7 @@ def stage_edition(
     digest: str,
     themes: dict[str, dict[str, str]],
     register_missing_themes: bool = True,
+    audience_review_until: date | None = None,
 ) -> str:
     """Write one edition inside the caller's transaction, then compare the actual public view."""
     slug = edition_slug(edition, digest)
@@ -128,11 +130,19 @@ def stage_edition(
                VALUES (%s, %s, %s, %s, %s, %s, %s)""",
             (row[0], place_id, f"{order}. {name}", order, *display),
         )
-    db.execute(
-        """INSERT INTO public.discovery_editorial_lists (list_id, theme_key, reviewed_at, source_url)
-           VALUES (%s, %s, now(), %s)""",
-        (row[0], theme, edition.route_source),
-    )
+    if audience_review_until is None:
+        db.execute(
+            """INSERT INTO public.discovery_editorial_lists (list_id, theme_key, reviewed_at, source_url)
+               VALUES (%s, %s, now(), %s)""",
+            (row[0], theme, edition.route_source),
+        )
+    else:
+        db.execute(
+            """INSERT INTO public.discovery_editorial_lists
+                   (list_id, reviewed_at, source_url, gen_z_review_until, gen_z_source_hash)
+               VALUES (%s, now(), %s, %s, %s)""",
+            (row[0], edition.route_source, audience_review_until, digest),
+        )
     view = "discovery_editorial_theme_venues" if theme else "discovery_editorial_venues"
     visible = db.execute(
         sql.SQL("""SELECT place_id::text, photo_url, photo_source_url
