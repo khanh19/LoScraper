@@ -372,3 +372,15 @@ The receipt stays pending until a reviewer confirms the photo depicts the
 exact branch or stop. Preserve the author and license when adding that
 evidence to a candidate. Noncommercial, no-derivatives, and unverified
 licenses require a different cleared photo.
+
+Use the public Commons file index when the exact image URL is still a
+lead to find:
+
+```sh
+python -m trending.live_discovery_commons_search 'Bảo tàng Mỹ thuật Đà Nẵng' \
+  --output /private/path/commons-file-leads.json
+```
+
+Search results are unverified file-page links. Pass relevant links to
+the Commons evidence command and visually match them against original
+venue references. A busy response records a hold for later review.
