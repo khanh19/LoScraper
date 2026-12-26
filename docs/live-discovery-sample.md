@@ -80,3 +80,10 @@ mention, and stable place ID. Exact duplicate tracking links and multiple
 mentions by one publisher cannot increase corroboration. A theme with fewer
 than ten eligible venues has no candidate edition to publish. This step uses
 reviewed input and does not grant publication approval.
+
+Use `python -m trending.live_discovery_rehearse batch.json --sha256 HASH`
+against `LO_REHEARSAL_DATABASE_URL` on a disposable loopback database named
+`lo_setup_check_*`. Load the backend migrations and stage verified venue
+evidence first. A Plan needs its reviewed title and route source. The
+rehearsal confirms that the backend editorial views return the exact branch
+order, then always rolls back. It cannot write to hosted staging or production.

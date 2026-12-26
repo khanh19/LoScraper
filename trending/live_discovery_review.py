@@ -43,6 +43,7 @@ class Edition:
     city: str
     venues: list[VenueEvidence]
     route_source: str | None = None
+    title: str | None = None
 
 
 def public_https(value: str) -> bool:
