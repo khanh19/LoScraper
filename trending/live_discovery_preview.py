@@ -1,0 +1,145 @@
+"""Publish or withdraw an explicitly reviewed Discover preview on Lo_DB_DEV."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+
+import psycopg
+from psycopg import Connection
+from psycopg.conninfo import conninfo_to_dict
+
+from trending.live_discovery_rehearse import edition_slug, stage_edition
+from trending.live_discovery_review import Edition, read_editions, review_batch
+from trending.live_discovery_sample import CATALOG
+from trending.store import database_target, validate_expected_target
+
+STAGING_PROJECT = "xofbxjbrzpsocnjdsmmk"
+STAGING_PREVIEW_ROLE = "lo_discovery_preview_writer"
+STAGING_POOLER_SUFFIX = ".pooler.supabase.com"
+# Reject libpq options that could route to a different server or change roles.
+PREVIEW_CONNECTION_KEYS = frozenset({"host", "port", "dbname", "user", "password", "sslmode", "sslrootcert"})
+
+
+def staging_connection_parameters(dsn: str) -> dict[str, str]:
+    """Accept only the dedicated writer on the project-bound staging endpoint."""
+    params = conninfo_to_dict(dsn)
+    host = params.get("host", "").lower()
+    user = params.get("user", "")
+    direct = host == f"db.{STAGING_PROJECT}.supabase.co" and user == STAGING_PREVIEW_ROLE
+    pooler = host.endswith(STAGING_POOLER_SUFFIX) and user == f"{STAGING_PREVIEW_ROLE}.{STAGING_PROJECT}"
+    if (
+        not (direct or pooler)
+        or params.keys() - PREVIEW_CONNECTION_KEYS
+        or params.get("sslmode") != "verify-full"
+        or params.get("dbname") != "postgres"
+    ):
+        raise ValueError("Use the dedicated Lo_DB_DEV preview writer with verified TLS.")
+    return params
+
+
+def verify_preview_role(db: Connection) -> None:
+    """Reject an inherited or privileged identity before the first write."""
+    row = db.execute(
+        """SELECT current_user = session_user
+                  AND current_user = %s::name
+                  AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication)
+           FROM pg_catalog.pg_roles WHERE rolname = current_user""",
+        (STAGING_PREVIEW_ROLE,),
+    ).fetchone()
+    if row != (True,):
+        raise ValueError("The staging preview requires its dedicated restricted login.")
+
+
+def _catalog() -> dict[str, dict[str, str]]:
+    catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
+    return {entry["id"]: entry for entry in catalog["themes"] + catalog["proposed_themes"]}
+
+
+def apply_preview(
+    db: Connection,
+    *,
+    editions: list[Edition],
+    digest: str,
+    withdraw: bool,
+) -> str:
+    """Apply one complete preview transaction without modifying shared venue or theme evidence."""
+    # Take the same lock for both operations, then read the latest committed state.
+    db.execute("SET LOCAL search_path = pg_catalog, public")
+    db.execute("SET LOCAL lock_timeout = '5s'")
+    db.execute("SET LOCAL statement_timeout = '30s'")
+    db.execute("SELECT pg_advisory_xact_lock(hashtext('lo-discovery-hosted-preview'))")
+    slugs = [edition_slug(edition, digest) for edition in editions]
+    rows = db.execute(
+        """SELECT slug, source_hash, is_active
+           FROM public.place_lists WHERE slug = ANY(%s) FOR UPDATE""",
+        (slugs,),
+    ).fetchall()
+    if rows and (len(rows) != len(slugs) or any(row[1] != digest for row in rows)):
+        raise ValueError("The preview slugs conflict with an existing edition.")
+    if withdraw:
+        if not rows:
+            raise ValueError("No preview matches the reviewed batch.")
+        db.execute(
+            """UPDATE public.place_lists SET is_active = false
+               WHERE source_hash = %s AND slug = ANY(%s) AND is_active""",
+            (digest, slugs),
+        )
+        return "withdrawn"
+    if rows:
+        if all(row[2] for row in rows):
+            return "already_active"
+        raise ValueError("The reviewed preview was withdrawn. Prepare a new batch to publish again.")
+    if db.execute(
+        """SELECT 1 FROM public.place_lists
+           WHERE is_active AND slug LIKE 'weekly-%' LIMIT 1""",
+    ).fetchone():
+        raise ValueError("Withdraw the existing weekly preview before publishing a new one.")
+
+    themes = _catalog()
+    for edition in editions:
+        stage_edition(db, edition=edition, digest=digest, themes=themes, register_missing_themes=False)
+    return "published_to_staging"
+
+
+def main() -> None:
+    """Require the operator to pin the reviewed bytes and the staging connection."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("operation", choices=("publish", "withdraw"))
+    parser.add_argument("batch", type=Path)
+    parser.add_argument("--reviewed-sha256", required=True)
+    parser.add_argument("--photo-dir", type=Path)
+    args = parser.parse_args()
+    withdraw = args.operation == "withdraw"
+    try:
+        payload = args.batch.read_bytes()
+        if hashlib.sha256(payload).hexdigest() != args.reviewed_sha256:
+            raise ValueError("The batch bytes do not match the reviewed SHA-256.")
+        if not withdraw:
+            if args.photo_dir is None:
+                raise ValueError("Publishing requires the reviewed photo cache.")
+            review_batch(payload, photo_directory=args.photo_dir)
+        editions = read_editions(payload)
+        expected_target = os.environ["LO_DISCOVERY_PREVIEW_TARGET_SHA256"]
+        validate_expected_target(expected_target)
+        if os.environ.get("PGSERVICE"):
+            raise ValueError("Unset PGSERVICE before connecting to the staging preview.")
+        params = staging_connection_parameters(os.environ["LO_DISCOVERY_PREVIEW_DATABASE_URL"])
+        with psycopg.connect(
+            **params, connect_timeout=5, hostaddr="", options="", gssencmode="disable",
+        ) as db:
+            database_target(db, expected_target)
+            verify_preview_role(db)
+            result = apply_preview(db, editions=editions, digest=args.reviewed_sha256, withdraw=withdraw)
+    except psycopg.Error:
+        parser.error("The staging database rejected the preview. The transaction was rolled back.")
+    except (KeyError, OSError, TypeError, ValueError) as error:
+        parser.error(str(error))
+    print(json.dumps({"status": result, "batch_sha256": args.reviewed_sha256}, indent=2))
+
+
+if __name__ == "__main__":
+    main()

@@ -131,3 +131,33 @@ Use the candidate digest from `review.json` for rehearsal. The report only
 labels a file ready for human review when photos decode and the candidate
 covers all seven categories and at least six Plans in each city. This step
 never grants approval or writes to Supabase.
+
+## Hosted staging preview
+
+After the operator approves the exact candidate digest for staging, use the
+dedicated `lo_discovery_preview_writer` login in Lo_DB_DEV. Configure its
+verified TLS connection as `LO_DISCOVERY_PREVIEW_DATABASE_URL` and the
+independently checked connection fingerprint as
+`LO_DISCOVERY_PREVIEW_TARGET_SHA256`. Keep both outside Git. The editor needs
+read access to the city, venue, photo evidence, and editorial views, plus
+scoped inserts for the preview list, entries and editorial row, and permission
+to deactivate its own list. It needs no access to notification tables,
+production, or provider credentials. The venue evidence and theme catalog must
+already exist in staging with the reviewed values.
+
+```sh
+python -m trending.live_discovery_preview publish candidate.json \
+  --reviewed-sha256 "$REVIEWED_BATCH_SHA256" --photo-dir /private/path/reviewed-photos
+```
+
+Verify the exact lists and their stops in staging and iOS. Use the same file
+and digest to withdraw the preview when testing is done.
+
+```sh
+python -m trending.live_discovery_preview withdraw candidate.json \
+  --reviewed-sha256 "$REVIEWED_BATCH_SHA256"
+```
+
+Withdrawal hides only this preview and preserves its rows, shared venue
+evidence, and any QA saves. The preview command accepts only Lo_DB_DEV.
+It cannot approve or publish a production batch.

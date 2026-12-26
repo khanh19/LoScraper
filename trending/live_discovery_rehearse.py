@@ -44,7 +44,7 @@ def eligible_place(db: Connection, *, city_id: str, venue: VenueEvidence) -> tup
              AND coalesce(p.business_status, '') NOT IN ('CLOSED_PERMANENTLY', 'CLOSED_TEMPORARILY')
              AND NOT e.revoked AND e.checked_at BETWEEN now() - interval '30 days' AND now()
              AND e.photo_provider = 'licensed' AND e.photo_url = %s AND e.photo_source_url = %s
-           FOR SHARE OF p, e""",
+           """,
         (city_id, venue.place_id, venue.place_id, venue.photo_url, venue.photo_source),
     ).fetchall()
     if len(rows) != 1:
@@ -68,11 +68,23 @@ def check_plan_coordinates(places: list[tuple[str, str, float | None, float | No
         previous = (latitude, longitude)
 
 
-def stage_edition(db: Connection, *, edition: Edition, digest: str, themes: dict[str, dict[str, str]]) -> str:
-    """Write one edition inside the caller's transaction, then compare the actual public view."""
+def edition_slug(edition: Edition, digest: str) -> str:
+    """Use a stable slug while checking the full digest separately for ownership."""
     if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", edition.key):
         raise ValueError("Edition keys must use lowercase slug characters.")
-    slug = f"weekly-{edition.city}-{edition.key}-{digest[:12]}"
+    return f"weekly-{edition.city}-{edition.key}-{digest[:12]}"
+
+
+def stage_edition(
+    db: Connection,
+    *,
+    edition: Edition,
+    digest: str,
+    themes: dict[str, dict[str, str]],
+    register_missing_themes: bool = True,
+) -> str:
+    """Write one edition inside the caller's transaction, then compare the actual public view."""
+    slug = edition_slug(edition, digest)
     title = themes[edition.key]["vi"] if edition.kind == "theme" else edition.title
     if not isinstance(title, str) or not title.strip():
         raise ValueError(f"{edition.key} requires the reviewed Plan title.")
@@ -81,16 +93,18 @@ def stage_edition(db: Connection, *, edition: Edition, digest: str, themes: dict
         raise ValueError(f"{edition.city} is unavailable on the target.")
     theme = edition.key if edition.kind == "theme" else None
     category = themes[edition.key]["category"] if theme else ""
-    if theme:
+    if theme and register_missing_themes:
         db.execute(
             """INSERT INTO public.discovery_theme_catalog (theme_key, category, title_vi, title_en)
                VALUES (%s, %s, %s, %s) ON CONFLICT (theme_key) DO NOTHING""",
             (theme, category, title, themes[edition.key]["en"]),
         )
+    if theme:
         actual = db.execute(
-            "SELECT category, title_vi FROM public.discovery_theme_catalog WHERE theme_key = %s", (theme,),
+            "SELECT category, title_vi, title_en FROM public.discovery_theme_catalog WHERE theme_key = %s",
+            (theme,),
         ).fetchone()
-        if actual != (category, title):
+        if actual != (category, title, themes[theme]["en"]):
             raise ValueError(f"{theme} conflicts with the target theme catalog.")
     places = [eligible_place(db, city_id=city[0], venue=venue) for venue in edition.venues]
     if len({place[0] for place in places}) != len(places):
@@ -121,10 +135,15 @@ def stage_edition(db: Connection, *, edition: Edition, digest: str, themes: dict
     )
     view = "discovery_editorial_theme_venues" if theme else "discovery_editorial_venues"
     visible = db.execute(
-        sql.SQL("SELECT place_id::text FROM public.{} WHERE list_id = %s ORDER BY stop_order").format(sql.Identifier(view)),
+        sql.SQL("""SELECT place_id::text, photo_url, photo_source_url
+                   FROM public.{} WHERE list_id = %s ORDER BY stop_order""").format(sql.Identifier(view)),
         (row[0],),
     ).fetchall()
-    if [r[0] for r in visible] != [place[0] for place in places]:
+    expected = [
+        (place[0], venue.photo_url, venue.photo_source)
+        for place, venue in zip(places, edition.venues, strict=True)
+    ]
+    if visible != expected:
         raise ValueError(f"{slug} failed the editorial read contract.")
     if not theme:
         display_rows = db.execute(
