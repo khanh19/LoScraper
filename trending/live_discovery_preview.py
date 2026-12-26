@@ -123,7 +123,7 @@ def verify_preview_role(db: Connection) -> None:
 
 def _catalog() -> dict[str, dict[str, str]]:
     catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
-    return {entry["id"]: entry for entry in catalog["themes"] + catalog["proposed_themes"]}
+    return {entry["id"]: entry for entry in catalog["themes"]}
 
 
 def missing_preview_write_grants(db: Connection) -> list[str]:

@@ -28,11 +28,11 @@ class LiveDiscoveryCollectTests(TestCase):
     """Keep all city and category lanes in a deterministic, bounded search plan."""
 
     def test_targeted_theme_uses_web_and_separate_social_queries(self) -> None:
-        searches = targeted_searches(city="danang", theme="city-history")
+        searches = targeted_searches(city="danang", theme="cafes-8")
         self.assertEqual(len(searches), 3)
         self.assertTrue(all(search.city == "danang" for search in searches))
-        self.assertTrue(all(search.theme == "city-history" for search in searches))
-        self.assertIn("Đà Nẵng Bảo tàng kể chuyện thành phố", searches[0].query)
+        self.assertTrue(all(search.theme == "cafes-8" for search in searches))
+        self.assertIn("Đà Nẵng quán matcha & trà", searches[0].query)
         self.assertTrue(searches[1].query.endswith("site:tiktok.com"))
         self.assertTrue(searches[2].query.endswith("site:instagram.com"))
 
@@ -54,6 +54,14 @@ class LiveDiscoveryCollectTests(TestCase):
             self.assertFalse(path.exists())
         run.assert_not_called()
 
+    def test_out_of_scope_and_other_city_themes_are_rejected(self) -> None:
+        for theme in ("city-history", "hanoi-4", "hcmc-2"):
+            with (
+                self.subTest(theme=theme),
+                self.assertRaisesRegex(ValueError, "catalog theme"),
+            ):
+                targeted_searches(city="danang", theme=theme)
+
     def test_targeted_plan_reuses_the_matching_lane(self) -> None:
         searches = targeted_searches(city="hanoi", theme="plans-social")
         self.assertEqual(len(searches), 1)
@@ -68,7 +76,7 @@ class LiveDiscoveryCollectTests(TestCase):
         catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
         categories = {
             item["id"]: item["category"]
-            for item in catalog["themes"] + catalog["proposed_themes"]
+            for item in catalog["themes"]
         }
         for city in CITY_NAMES:
             themes = [item.theme for item in current if item.city == city]
@@ -85,7 +93,7 @@ class LiveDiscoveryCollectTests(TestCase):
         catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
         categories = {
             item["id"]: item["category"]
-            for item in catalog["themes"] + catalog["proposed_themes"]
+            for item in catalog["themes"]
         }
         offered_lanes: list[str] = []
         for offset in range(WEEKLY_LANES):

@@ -22,7 +22,7 @@ from trending.live_discovery_sample import (
 )
 from trending.providers import ProviderDisabled
 
-CATEGORIES = ("restaurant", "cafe", "bar", "bakery", "park", "museum", "shopping")
+CATEGORIES = ("restaurant", "cafe", "bar")
 WEEKLY_LANES = len(CATEGORIES) + 2
 WEEKLY_SEARCH_LIMIT = len(CITY_NAMES) * WEEKLY_LANES
 ROTATION_START = date(2026, 1, 5)
@@ -61,7 +61,7 @@ def prioritize_gaps(
     catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
     categories = {
         item["id"]: item["category"]
-        for item in catalog["themes"] + catalog["proposed_themes"]
+        for item in catalog["themes"]
     }
 
     def is_gap(search: Search) -> bool:
@@ -79,7 +79,7 @@ def prioritize_gaps(
 def weekly_searches(*, as_of: date) -> list[Search]:
     """Rotate queue priority so limited quota reaches every category and city."""
     catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
-    themes = catalog["themes"] + catalog["proposed_themes"]
+    themes = catalog["themes"]
     rotation = (as_of - ROTATION_START).days // 7
     cycle, first_lane = divmod(rotation, WEEKLY_LANES)
     # A lane advances one theme each time it comes back to the front.
@@ -143,7 +143,7 @@ def targeted_searches(*, city: str, theme: str) -> list[Search]:
             if search.theme == theme
         ]
     catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
-    for item in catalog["themes"] + catalog["proposed_themes"]:
+    for item in catalog["themes"]:
         if item["id"] == theme and city in item["cities"]:
             label = item["vi"].removeprefix("Top 10 ")
             query = f"{CITY_NAMES[city]} {label} địa chỉ"

@@ -111,16 +111,14 @@ class LiveDiscoverySampleTests(unittest.TestCase):
             all(theme["category"] in catalog["categories"] for theme in themes)
         )
 
-    def test_proposed_themes_cover_all_four_additional_categories(self) -> None:
+    def test_catalog_scopes_shared_and_local_themes_by_city(self) -> None:
         catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
-        proposed = catalog["proposed_themes"]
-        self.assertEqual(
-            {theme["category"] for theme in proposed},
-            {"bakery", "park", "museum", "shopping"},
-        )
-        self.assertEqual(len({theme["id"] for theme in proposed}), 12)
-        self.assertTrue(
-            all(set(theme["cities"]) == set(CITY_NAMES) for theme in proposed)
-        )
-        original_ids = {theme["id"] for theme in catalog["themes"]}
-        self.assertTrue(original_ids.isdisjoint(theme["id"] for theme in proposed))
+        self.assertEqual(catalog["categories"], ["restaurant", "cafe", "bar"])
+        memberships = {
+            city: sum(city in theme["cities"] for theme in catalog["themes"])
+            for city in CITY_NAMES
+        }
+        self.assertEqual(memberships, {"hanoi": 65, "hcmc": 65, "danang": 50})
+        by_id = {theme["id"]: theme for theme in catalog["themes"]}
+        self.assertEqual(by_id["hanoi-4"]["category"], "cafe")
+        self.assertEqual(by_id["hanoi-4"]["cities"], ["hanoi"])

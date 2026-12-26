@@ -51,7 +51,7 @@ def rank_candidate(candidate: Candidate, *, city: str, as_of: date) -> Rank | No
 def rank_theme(candidates: list[Candidate], *, city: str, theme: str, as_of: date) -> dict[str, object]:
     """Build one ten-venue candidate edition or record why it is held."""
     catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
-    entries = catalog["themes"] + catalog["proposed_themes"]
+    entries = catalog["themes"]
     selected_theme = next((row for row in entries if row["id"] == theme and city in row["cities"]), None)
     if selected_theme is None:
         raise ValueError("Theme is outside this city's catalog.")

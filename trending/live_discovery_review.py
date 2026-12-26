@@ -427,7 +427,7 @@ def review_batch(
 ) -> dict[str, object]:
     """Report structural readiness and freeze the exact document for approval."""
     catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
-    themes = catalog["themes"] + catalog["proposed_themes"]
+    themes = catalog["themes"]
     theme_cities = {theme["id"]: set(theme["cities"]) for theme in themes}
     categories_by_theme = {theme["id"]: theme["category"] for theme in themes}
     price_ceilings = {theme["id"]: theme["price_ceiling_vnd"] for theme in themes if "price_ceiling_vnd" in theme}

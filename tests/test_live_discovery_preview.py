@@ -42,9 +42,9 @@ class PreviewConnectionTests(unittest.TestCase):
     def test_inspection_holds_withdrawn_preview_and_identifies_missing_photo(self) -> None:
         db = Mock()
         digest = "a" * 64
-        theme = Edition("theme", "green-walks", "hanoi", [])
+        theme = Edition("theme", "restaurants-1", "hanoi", [])
         plan = Edition("plan", "walk-to-the-park", "hanoi", [])
-        previous_slug = "weekly-hanoi-green-walks-aaaaaaaaaaaa"
+        previous_slug = "weekly-hanoi-restaurants-1-aaaaaaaaaaaa"
         db.execute.return_value.fetchall.return_value = [(previous_slug, digest, False)]
         with (
             patch("trending.live_discovery_preview.unsafe_preview_permissions", return_value=[]),
@@ -56,7 +56,7 @@ class PreviewConnectionTests(unittest.TestCase):
             ),
             patch(
                 "trending.live_discovery_preview.resolve_edition_places",
-                side_effect=[[("place", "Park", 21.0, 106.0)], ValueError("Missing current branch photo.")],
+                side_effect=[[("place", "Restaurant", 21.0, 106.0)], ValueError("Missing current branch photo.")],
             ),
         ):
             report = inspect_preview(db, editions=[theme, plan], digest=digest)
@@ -64,7 +64,7 @@ class PreviewConnectionTests(unittest.TestCase):
         self.assertEqual(report["conflicting_slugs"], [previous_slug])
         self.assertEqual(report["missing_write_grants"], [])
         self.assertEqual(report["editions"], [
-            {"city": "hanoi", "kind": "theme", "key": "green-walks", "matching_branches": 1},
+            {"city": "hanoi", "kind": "theme", "key": "restaurants-1", "matching_branches": 1},
             {"city": "hanoi", "kind": "plan", "key": "walk-to-the-park", "hold": "Missing current branch photo."},
         ])
 

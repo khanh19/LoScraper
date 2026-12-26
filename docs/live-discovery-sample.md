@@ -153,6 +153,15 @@ entry can carry the stop's `activity_type` and `note`. The rehearsal writes
 these fields and checks the stop metadata in order before rolling back, so
 the preview does not lose the text and categories shown in the app.
 
+## Editorial theme scope
+
+The [editorial catalog](https://docs.google.com/document/d/1sBMnfUK4o7of-hukhqS-HJ0ysMJSkio4/edit)
+contains 50 shared themes under Restaurants, Cafés and Bar / Club. Hà Nội and
+TP.HCM each add their 15 city-specific themes. Đà Nẵng uses the shared themes
+with venues from urban Đà Nẵng. The Hà Nội Hồ Tây sunset theme is grouped under
+Cafés. A theme in the catalog still needs ten distinct verified branches and
+cleared photos before it can enter the weekly packet.
+
 ## Assemble the weekly review packet
 
 The weekly review report lists included Plans by the last date their audience evidence
@@ -177,7 +186,7 @@ require branch, timetable, and access review. The output folder must be new.
 
 Use the candidate digest from `review.json` for rehearsal. The report only
 labels a file ready for human review when photos decode and the candidate
-covers all seven categories and at least six Plans in each city. This step
+covers the three catalog categories and at least six Plans in each city. This step
 never grants approval or writes to Supabase.
 
 ## Hosted staging preview
@@ -308,7 +317,7 @@ Saved access follow the existing rules.
 ## Weekly source collection
 
 `python -m trending.live_discovery_collect --output discover-source-leads.jsonl`
-plans 27 searches using the current Vietnam date. Add `--as-of YYYY-MM-DD`
+plans 15 searches using the current Vietnam date. Add `--as-of YYYY-MM-DD`
 to reproduce a previous queue. Each city gets one rotating catalog theme
 per category and separate social and web searches for Gen Z Plans. Catalog
 entries contain theme labels. Provider results supply the venue and Plan
@@ -325,13 +334,13 @@ time and accepts a manual dispatch. It starts in plan-only mode. To fetch
 sources, configure the repository secret `SERPAPI_API_KEY` and set the
 repository variable `DISCOVER_SOURCE_COLLECTION_ENABLED` to `true`.
 Use a free-plan key dedicated to this workflow to keep other jobs from
-consuming the same quota concurrently. A run makes at most 27 searches
+consuming the same quota concurrently. A run makes at most 15 searches
 and leaves the last 15 included searches available. Review the JSONL
 artifact before rerunning a live dispatch. The run stops on a provider
 failure and retains its receipt.
 
 For a local catch-up run, pin the reviewed candidate and its photo cache.
-The queue keeps all 27 searches and moves uncovered city-category combinations
+The queue keeps all 15 searches and moves uncovered city-category combinations
 and cities with fewer than six Plans to the front. The rotation still orders
 each group. A mismatched digest or invalid reviewed evidence stops the run
 before provider calls. The same free-search reserve applies with `--execute`.
@@ -346,8 +355,8 @@ To investigate a specific coverage gap, set both `city` and `theme` on a manual
 dispatch, or run the same queue locally:
 
 ```sh
-python -m trending.live_discovery_collect --city danang --theme city-history \
-  --output danang-city-history-leads.jsonl
+python -m trending.live_discovery_collect --city danang --theme cafes-8 \
+  --output danang-matcha-leads.jsonl
 ```
 
 A Top 10 target queues three searches covering the web, TikTok, and Instagram.

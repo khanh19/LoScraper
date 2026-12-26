@@ -197,7 +197,7 @@ def rehearse(payload: bytes, *, expected_digest: str, url: str) -> dict[str, obj
     if review["batch_sha256"] != expected_digest:
         raise ValueError("Batch digest does not match the supplied review digest.")
     catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
-    themes = {theme["id"]: theme for theme in catalog["themes"] + catalog["proposed_themes"]}
+    themes = {theme["id"]: theme for theme in catalog["themes"]}
     db = connect_disposable(url)
     try:
         db.execute("SET LOCAL lock_timeout = '5s'")
