@@ -13,10 +13,20 @@ python -m trending.live_discovery_sample --output /private/path/serp-sample.json
 ```
 
 The collector checks the account before making up to 12 included searches.
-Each request is recorded before submission. The output must be a new file.
+It leaves 15 searches for targeted gaps by default (`--reserve` overrides this).
+It records each submission, deferral, or provider failure in a new output file.
+The allowance is an account snapshot. Coordinate runs that share the same key.
 On interruption, review submitted receipts before running additional searches.
 Treat search results as leads until source, branch, freshness, and photo rights
 have been verified. This command does not write to Supabase or use OpenAI.
+
+For deferred queries, start with existing search receipts, then check venue and
+organizer sites, local publishers, and public social links. The multimodal
+engine can also search YouTube or use Apify for targeted TikTok discovery.
+Bright Data can fetch known social post URLs when its free allowance is
+verified. OpenAI extraction is separately metered and use is optional.
+See [provider fallbacks](provider-fallbacks.md) for the engine's limits and
+failure behavior. The sample itself only calls SerpApi.
 
 The first run completed four searches per city with 103 distinct links across
 websites, TikTok, Instagram, and Facebook. No paid usage was authorized by this

@@ -15,6 +15,7 @@ CATALOG = Path(__file__).with_name("live_theme_catalog.json")
 CITY_NAMES = {"hanoi": "Hà Nội", "hcmc": "TP.HCM", "danang": "Đà Nẵng"}
 SAMPLE_THEMES = ("restaurants-1", "cafes-1", "bars-1")
 SEARCH_LIMIT = 12
+DEFAULT_SEARCH_RESERVE = 15
 
 
 @dataclass(frozen=True)
@@ -72,25 +73,43 @@ def record(output: TextIO, *, status: str, search: Search, leads: tuple[Lead, ..
     output.flush()
 
 
+def run_sample(output: TextIO, *, searches: list[Search], key: str, reserve: int) -> None:
+    """Record deferred queries so they can be picked up from other sources."""
+    account = api_json("GET", "https://serpapi.com/account.json", params={"api_key": key})
+    available = max(0, serp_allowance(account) - reserve)
+    for index, search in enumerate(searches):
+        if index >= available:
+            record(output, status="deferred_quota", search=search)
+            continue
+        record(output, status="submitted", search=search)
+        try:
+            leads = search_sources(search.query, key)
+        except ProviderDisabled:
+            record(output, status="provider_unavailable", search=search)
+            raise
+        record(output, status="complete", search=search, leads=tuple(leads))
+
+
 def main() -> None:
     """Run a bounded sample on an account verified to have included searches."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--reserve", type=int, default=DEFAULT_SEARCH_RESERVE,
+                        help="included searches to leave available (default: %(default)s)")
     args = parser.parse_args()
+    if args.reserve < 0:
+        parser.error("--reserve must be zero or greater")
     key = os.environ.get("SERPAPI_API_KEY")
     if not key:
         parser.error("SERPAPI_API_KEY is required")
     searches = sample_queries()
     if len(searches) > SEARCH_LIMIT:
         parser.error("sample exceeds the fixed search limit")
-    account = api_json("GET", "https://serpapi.com/account.json", params={"api_key": key})
-    if serp_allowance(account) < len(searches):
-        parser.error("account has insufficient verified free searches for the sample")
-    with args.output.open("x", encoding="utf-8") as output:
-        for search in searches:
-            record(output, status="submitted", search=search)
-            leads = search_sources(search.query, key)
-            record(output, status="complete", search=search, leads=tuple(leads))
+    try:
+        with args.output.open("x", encoding="utf-8") as output:
+            run_sample(output, searches=searches, key=key, reserve=args.reserve)
+    except ProviderDisabled as error:
+        parser.exit(2, f"SerpApi sample stopped ({error}). Review the receipt before retrying.\n")
 
 
 if __name__ == "__main__":
