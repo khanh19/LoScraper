@@ -13,6 +13,8 @@ from trending.live_discovery_search import QUERY_LIMIT, EvidenceSearch, write_re
 from trending.providers import ProviderDisabled
 
 MAX_FALLBACK_SEARCHES = len(CITY_NAMES)
+ELIGIBLE_STATUSES = ("deferred_quota", "provider_unavailable", "deferred_provider")
+PLAN_THEMES = ("plans", "plans-social", "plans-web")
 
 
 def deferred_queries(payload: str) -> list[EvidenceSearch]:
@@ -24,7 +26,7 @@ def deferred_queries(payload: str) -> list[EvidenceSearch]:
             raise TypeError(
                 "Expected an object on each line of the collection receipt."
             )
-        if row.get("status") != "deferred_quota":
+        if row.get("status") not in ELIGIBLE_STATUSES:
             continue
         city, theme, query = (row.get(field) for field in ("city", "theme", "query"))
         if (
@@ -35,7 +37,7 @@ def deferred_queries(payload: str) -> list[EvidenceSearch]:
             raise ValueError("Deferred receipt contains an invalid city or theme.")
         if not isinstance(query, str) or not 1 <= len(query.strip()) <= QUERY_LIMIT:
             raise ValueError("Deferred receipt contains an invalid query.")
-        section = "plans" if theme in ("plans-social", "plans-web") else "top10"
+        section = "plans" if theme in PLAN_THEMES else "top10"
         selected.setdefault(city, EvidenceSearch(city, section, query))
     return list(selected.values())
 
