@@ -104,6 +104,22 @@ class EnginePersistence(unittest.TestCase):
             rollout.reserve("apify", "venue_search", {"query": "two"}, 1)
         self.assertEqual(rollout.rollout_reserved(), 200_000_000)
 
+    def test_rollout_web_search_extension_preserves_legacy_and_monetary_limits(self) -> None:
+        rollout = EngineStore(self.store, live_discovery=True)
+        for index in range(30):
+            self.engine.reserve("openai", "web_search", {"query": index}, 1)
+        with self.assertRaisesRegex(ProviderDisabled, "operation_budget_exhausted"):
+            self.engine.reserve("openai", "web_search", {"query": 30}, 1)
+
+        for index in range(36):
+            rollout.reserve("openai", "web_search", {"query": index}, 2_000_000)
+        with self.assertRaisesRegex(ProviderDisabled, "operation_budget_exhausted"):
+            rollout.reserve("openai", "web_search", {"query": 36}, 1)
+        rollout.reserve("openai", "venue_extraction", {}, 28_000_000)
+        with self.assertRaisesRegex(ProviderDisabled, "campaign_budget_exhausted"):
+            rollout.reserve("openai", "venue_extraction", {"next": True}, 1)
+        self.assertEqual(rollout.rollout_reserved(), 100_000_000)
+
     def test_live_discovery_concurrent_providers_share_one_cap(self) -> None:
         def attempt(index: int) -> bool:
             store = Store(URL)

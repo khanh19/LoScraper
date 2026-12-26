@@ -16,6 +16,9 @@ CAMPAIGN = 'multimodal-v1'
 LIVE_DISCOVERY_CAMPAIGN = 'live-discovery-v1'
 LIVE_DISCOVERY_TOTAL_CAP = 200_000_000
 LIVE_DISCOVERY_OPENAI_CAP = 100_000_000
+LEGACY_WEB_SEARCH_LIMIT = 30
+LIVE_DISCOVERY_WEB_SEARCH_LIMIT = 36
+YOUTUBE_SEARCH_LIMIT = 12
 ACCOUNTING_LOCK = "SELECT pg_advisory_xact_lock(hashtextextended('lo-engine-accounting',0))"
 CAPS = {'openai': 30_000_000, 'apify': 3_000_000, 'youtube': 0, 'brightdata': 0}
 # 2026-11-15: user requested continued Instagram review within five weeks.
@@ -50,7 +53,7 @@ class EngineStore:
                 return old, False
             if self.db.execute('SELECT 1 FROM discovery_engine_requests WHERE actual_usd_micros > reserved_usd_micros LIMIT 1').fetchone():
                 raise ProviderDisabled('accounting_overrun_requires_review')
-            operation_cap = {('youtube','search'):12, ('openai','web_search'):30}.get((provider,operation))
+            operation_cap = self.operation_cap(provider, operation)
             if operation_cap and self.db.execute('SELECT count(*) n FROM discovery_engine_requests WHERE campaign=%s AND provider=%s AND operation=%s',
                     (self.campaign,provider,operation)).fetchone()['n'] >= operation_cap:
                 raise ProviderDisabled('operation_budget_exhausted')
@@ -79,6 +82,16 @@ class EngineStore:
                 VALUES (%s,%s,%s,%s,'reserved',%s,%s,%s) RETURNING *''',
                 (key,self.campaign,provider,operation,micros,units,digest(inputs))).fetchone()
             return row, True
+
+    def operation_cap(self, provider: str, operation: str) -> int | None:
+        """Bound fallback requests without changing any monetary ceiling."""
+        if (provider, operation) == ("openai", "web_search"):
+            if self.campaign == LIVE_DISCOVERY_CAMPAIGN:
+                return LIVE_DISCOVERY_WEB_SEARCH_LIMIT
+            return LEGACY_WEB_SEARCH_LIMIT
+        if (provider, operation) == ("youtube", "search"):
+            return YOUTUBE_SEARCH_LIMIT
+        return None
 
     def provider_cap(self, provider: str) -> int:
         """Keep previous campaign limits in place and cap OpenAI in the rollout."""

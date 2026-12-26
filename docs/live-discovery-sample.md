@@ -162,6 +162,12 @@ with venues from urban Đà Nẵng. The Hà Nội Hồ Tây sunset theme is grou
 Cafés. A theme in the catalog still needs ten distinct verified branches and
 cleared photos before it can enter the weekly packet.
 
+The Discover rollout permits up to 36 metered fallback web searches from the
+same ledger. The six extra slots are for exact-branch source and photo gaps
+after included searches. The existing $100 OpenAI and $200 combined limits
+still include outstanding reservations. The older campaign still caps web
+searches at 30.
+
 ## Assemble the weekly review packet
 
 The weekly review report lists included Plans by the last date their audience evidence
