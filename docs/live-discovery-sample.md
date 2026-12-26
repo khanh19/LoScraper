@@ -180,7 +180,8 @@ already exist in staging with the reviewed values.
 
 ```sh
 python -m trending.live_discovery_preview publish candidate.json \
-  --reviewed-sha256 "$REVIEWED_BATCH_SHA256" --photo-dir /private/path/reviewed-photos
+  --reviewed-sha256 "$REVIEWED_BATCH_SHA256" --photo-dir /private/path/reviewed-photos \
+  --photo-holds /private/path/photo-holds.json
 ```
 
 Verify the exact lists and their stops in staging and iOS. Use the same file
