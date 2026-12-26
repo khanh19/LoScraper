@@ -79,6 +79,12 @@ PREVIEW_WRITE_GRANTS = (
 )
 
 
+PREVIEW_RLS_TABLES = (
+    "public.cities", "public.places", "public.top_area_venue_evidence", "public.discovery_theme_catalog",
+    "public.place_lists", "public.place_list_entries", "public.discovery_editorial_lists",
+)
+
+
 def staging_connection_parameters(dsn: str) -> dict[str, str]:
     """Accept only the dedicated writer on the project-bound staging endpoint."""
     parsed = conninfo_to_dict(dsn)
@@ -143,6 +149,34 @@ def missing_preview_write_grants(db: Connection) -> list[str]:
     return holds
 
 
+def unsafe_preview_permissions(db: Connection) -> list[str]:
+    """Find inactive row policies and effective grants outside the preview's column scope."""
+    expected = {(table, privilege, column) for table, privilege, columns in PREVIEW_WRITE_GRANTS for column in columns}
+    tables = db.execute(
+        """SELECT name, coalesce(row_security_active(to_regclass(name)), false),
+                  coalesce(has_table_privilege(to_regclass(name), 'DELETE,TRUNCATE,TRIGGER'), false)
+           FROM unnest(%s::text[]) AS target(name) ORDER BY name""",
+        (list(PREVIEW_RLS_TABLES),),
+    ).fetchall()
+    holds = [
+        f"Inactive row security on {table}" for table, active, _ in tables if not active
+    ]
+    holds.extend(f"Unexpected DELETE, TRUNCATE or TRIGGER on {table}" for table, _, broad in tables if broad)
+    columns = db.execute(
+        """SELECT target.name, privilege.name, attr.attname::text
+           FROM unnest(%s::text[]) AS target(name)
+           JOIN pg_attribute AS attr ON attr.attrelid = to_regclass(target.name)
+           CROSS JOIN (VALUES ('INSERT'), ('UPDATE'), ('REFERENCES')) AS privilege(name)
+           WHERE attr.attnum > 0 AND NOT attr.attisdropped
+             AND has_column_privilege(attr.attrelid, attr.attnum, privilege.name)
+           ORDER BY target.name, privilege.name, attr.attname""",
+        (list(PREVIEW_RLS_TABLES),),
+    ).fetchall()
+    holds.extend(f"Unexpected {verb} on {table} ({column})" for table, verb, column in columns
+                 if (table, verb, column) not in expected)
+    return holds
+
+
 def inspect_preview(db: Connection, *, editions: list[Edition], digest: str) -> dict[str, object]:
     """Check exact staging sources inside a caller-provided read-only transaction."""
     db.execute("SET LOCAL search_path = pg_catalog, public")
@@ -162,12 +196,14 @@ def inspect_preview(db: Connection, *, editions: list[Edition], digest: str) -> 
         blocked_by = [slug for slug, _, _ in existing]
     reports = _inspect_sources(db, editions=editions)
     missing_grants = missing_preview_write_grants(db)
-    blocked = blocked_by or missing_grants or any(row.get("hold") for row in reports)
+    unsafe = unsafe_preview_permissions(db)
+    blocked = blocked_by or missing_grants or unsafe or any(row.get("hold") for row in reports)
     return {
         "status": "staging_read_checks_blocked" if blocked else "staging_read_checks_passed",
         "batch_sha256": digest,
         "conflicting_slugs": blocked_by,
         "missing_write_grants": missing_grants,
+        "unsafe_permissions": unsafe,
         "editions": reports,
     }
 
@@ -284,6 +320,10 @@ def main() -> None:
                 if report["status"] != "staging_read_checks_passed":
                     parser.exit(2)
                 return
+            if not withdraw:
+                unsafe = unsafe_preview_permissions(db)
+                if unsafe:
+                    raise ValueError("Unsafe staging preview permissions. Run inspect for details.")
             result = apply_preview(
                 db, editions=editions, digest=args.reviewed_sha256, withdraw=withdraw, review_day=review_day,
             )

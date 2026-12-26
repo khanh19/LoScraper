@@ -7,6 +7,7 @@ from trending.live_discovery_preview import (
     inspect_preview,
     missing_preview_write_grants,
     staging_connection_parameters,
+    unsafe_preview_permissions,
 )
 from trending.live_discovery_review import Edition
 
@@ -46,6 +47,7 @@ class PreviewConnectionTests(unittest.TestCase):
         previous_slug = "weekly-hanoi-green-walks-aaaaaaaaaaaa"
         db.execute.return_value.fetchall.return_value = [(previous_slug, digest, False)]
         with (
+            patch("trending.live_discovery_preview.unsafe_preview_permissions", return_value=[]),
             patch("trending.live_discovery_preview.check_theme_catalog"),
             patch("trending.live_discovery_preview.active_city_id", return_value="hanoi-id"),
             patch(
@@ -73,9 +75,9 @@ class PreviewConnectionTests(unittest.TestCase):
         db.execute.return_value.fetchall.return_value = []
         digest = "a" * 64
         hold = "UPDATE on public.place_lists (is_active)"
-        with patch(
-            "trending.live_discovery_preview.missing_preview_write_grants",
-            return_value=[hold],
+        with (
+            patch("trending.live_discovery_preview.unsafe_preview_permissions", return_value=[]),
+            patch("trending.live_discovery_preview.missing_preview_write_grants", return_value=[hold]),
         ):
             report = inspect_preview(db, editions=[], digest=digest)
         self.assertEqual(report["status"], "staging_read_checks_blocked")
@@ -96,3 +98,34 @@ class PreviewConnectionTests(unittest.TestCase):
                 "INSERT on public.discovery_editorial_lists (gen_z_review_until, gen_z_source_hash)",
             ],
         )
+
+    def test_permission_audit_reports_excess_rights_and_inactive_rls(self) -> None:
+        db = Mock()
+        db.execute.return_value.fetchall.side_effect = [
+            [("public.places", False, False), ("public.place_lists", True, True)],
+            [
+                ("public.place_lists", "UPDATE", "is_active"),
+                ("public.place_lists", "UPDATE", "title"),
+                ("public.places", "INSERT", "name"),
+            ],
+        ]
+        self.assertEqual(unsafe_preview_permissions(db), [
+            "Inactive row security on public.places",
+            "Unexpected DELETE, TRUNCATE or TRIGGER on public.place_lists",
+            "Unexpected UPDATE on public.place_lists (title)",
+            "Unexpected INSERT on public.places (name)",
+        ])
+
+    def test_preflight_holds_when_preview_writer_can_modify_shared_places(self) -> None:
+        db = Mock()
+        db.execute.return_value.fetchall.return_value = []
+        with (
+            patch("trending.live_discovery_preview.missing_preview_write_grants", return_value=[]),
+            patch(
+                "trending.live_discovery_preview.unsafe_preview_permissions",
+                return_value=["Unexpected UPDATE on public.places (name)"],
+            ),
+        ):
+            report = inspect_preview(db, editions=[], digest="a" * 64)
+        self.assertEqual(report["status"], "staging_read_checks_blocked")
+        self.assertEqual(report["unsafe_permissions"], ["Unexpected UPDATE on public.places (name)"])

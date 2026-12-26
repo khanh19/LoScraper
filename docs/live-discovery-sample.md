@@ -182,8 +182,10 @@ already exist in staging with the reviewed values.
 Before publishing, run the same batch through the read-only inspection.
 It checks the target identity, city and theme catalog entries, exact venue
 photos, Plan coordinates, and conflicting active previews. It also reports
-missing column grants for publishing or withdrawal. It exits with status 2
-when holds remain. Dry-run inspection checks grants. A transaction is still
+missing column grants for publishing or withdrawal, inactive row-level
+security, and effective write grants outside the preview's scope.
+It exits with status 2 when holds remain. Publishing rejects the same
+unsafe permissions. A transaction is still
 required to verify row-level policies, constraints, publication, and withdrawal.
 
 ```sh
