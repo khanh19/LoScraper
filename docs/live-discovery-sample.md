@@ -38,9 +38,15 @@ its `place_id` and `city`, and supplies `branch_source`, `operating_source`,
 the image verification receipt.
 
 The command reports structural failures, missing categories and Plan counts,
-and the SHA-256 of the exact candidate file. A successful preflight still
-requires a human check of the source evidence and a separate decision to
-publish that exact file. The command does not contact providers or databases.
+and the SHA-256 of the exact candidate file. For the approval packet, add
+`--photo-dir /private/path/reviewed-photos`. Store each downloaded JPEG, PNG,
+or WebP as its lowercase SHA-256 filename without an extension. The check
+rejects missing files, different bytes, and files that fail to decode. Keep
+these files in the private evidence cache outside Git.
+
+A successful preflight still requires a human check of the exact branch and
+photo rights and a separate decision to publish that exact file. The command
+does not contact providers or databases.
 
 ## Evidence extraction and rollout accounting
 

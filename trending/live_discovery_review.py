@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-from ipaddress import ip_address
+import io
 import json
 import re
 from dataclasses import dataclass
+from ipaddress import ip_address
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
+
+from PIL import Image
 
 from trending.live_discovery_sample import CATALOG, CITY_NAMES
 
@@ -152,7 +155,33 @@ def read_editions(payload: bytes) -> list[Edition]:
     ]
 
 
-def review_batch(payload: bytes) -> dict[str, object]:
+def _verify_photo_files(editions: list[Edition], directory: Path) -> int:
+    """Decode each reviewed photo and match its bytes to the batch digest.
+
+    The evidence cache names each file by its digest, so the same approved
+    image can be checked once and referenced in multiple editions.
+    """
+    verified: set[str] = set()
+    for edition in editions:
+        for venue in edition.venues:
+            if venue.photo_sha256 in verified:
+                continue
+            try:
+                photo = (directory / venue.photo_sha256).read_bytes()
+            except OSError as error:
+                raise ValueError(f"{venue.place_id} is missing its reviewed photo file.") from error
+            if hashlib.sha256(photo).hexdigest() != venue.photo_sha256:
+                raise ValueError(f"{venue.place_id} photo bytes do not match the reviewed digest.")
+            try:
+                with Image.open(io.BytesIO(photo), formats=("JPEG", "PNG", "WEBP")) as image:
+                    image.load()
+            except (OSError, Image.DecompressionBombError) as error:
+                raise ValueError(f"{venue.place_id} reviewed photo could not be decoded.") from error
+            verified.add(venue.photo_sha256)
+    return len(verified)
+
+
+def review_batch(payload: bytes, *, photo_directory: Path | None = None) -> dict[str, object]:
     """Report structural readiness and freeze the exact document for approval."""
     catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
     themes = catalog["themes"] + catalog["proposed_themes"]
@@ -172,7 +201,7 @@ def review_batch(payload: bytes) -> dict[str, object]:
         })
         for city in CITY_NAMES
     }
-    return {
+    report: dict[str, object] = {
         "batch_sha256": hashlib.sha256(payload).hexdigest(),
         "editions": len(editions),
         "plans_by_city": plans,
@@ -180,15 +209,19 @@ def review_batch(payload: bytes) -> dict[str, object]:
         "plan_launch_target_met": all(count >= PLAN_COUNT for count in plans.values()),
         "status": "requires_human_evidence_review",
     }
+    if photo_directory is not None:
+        report["distinct_photo_files_verified"] = _verify_photo_files(editions, photo_directory)
+    return report
 
 
 def main() -> None:
     """Run read-only preflight on an immutable candidate file."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("batch", type=Path)
+    parser.add_argument("--photo-dir", type=Path, help="Directory of downloaded photos named by SHA-256.")
     args = parser.parse_args()
     try:
-        result = review_batch(args.batch.read_bytes())
+        result = review_batch(args.batch.read_bytes(), photo_directory=args.photo_dir)
     except (OSError, KeyError, TypeError, ValueError) as error:
         parser.error(str(error))
     print(json.dumps(result, indent=2))

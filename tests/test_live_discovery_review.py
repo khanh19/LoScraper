@@ -1,8 +1,14 @@
 """Prevent incomplete Discover editions from passing structural batch preflight."""
 
+import hashlib
+import io
 import json
+import tempfile
 import unittest
-from dataclasses import asdict
+from dataclasses import asdict, replace
+from pathlib import Path
+
+from PIL import Image
 
 from trending.live_discovery_rehearse import check_plan_coordinates
 from trending.live_discovery_review import Edition, VenueEvidence, public_https, review_batch
@@ -46,6 +52,38 @@ class LiveDiscoveryReviewTests(unittest.TestCase):
         report = review_batch(json.dumps([asdict(self.theme())]).encode())
         self.assertEqual(report["status"], "requires_human_evidence_review")
         self.assertEqual(report["editions"], 1)
+
+    def test_review_requires_the_exact_photo_bytes_when_a_cache_is_supplied(self) -> None:
+        with io.BytesIO() as output:
+            Image.new("RGB", (2, 2), "red").save(output, format="PNG")
+            image_bytes = output.getvalue()
+        digest = hashlib.sha256(image_bytes).hexdigest()
+        payload = self.batch_with_photo(digest)
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            with self.assertRaisesRegex(ValueError, "missing its reviewed photo file"):
+                review_batch(payload, photo_directory=directory)
+            (directory / digest).write_bytes(image_bytes + b"unexpected")
+            with self.assertRaisesRegex(ValueError, "do not match"):
+                review_batch(payload, photo_directory=directory)
+            (directory / digest).write_bytes(image_bytes)
+            report = review_batch(payload, photo_directory=directory)
+        self.assertEqual(report["distinct_photo_files_verified"], 1)
+        self.assertEqual(report["status"], "requires_human_evidence_review")
+
+    def test_photo_file_with_correct_digest_must_still_decode(self) -> None:
+        content = b"<html>Not an image</html>"
+        digest = hashlib.sha256(content).hexdigest()
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            (directory / digest).write_bytes(content)
+            with self.assertRaisesRegex(ValueError, "could not be decoded"):
+                review_batch(self.batch_with_photo(digest), photo_directory=directory)
+
+    def batch_with_photo(self, digest: str) -> bytes:
+        edition = self.theme()
+        venues = [replace(venue, photo_sha256=digest) for venue in edition.venues]
+        return json.dumps([asdict(replace(edition, venues=venues))]).encode()
 
     def test_public_https_rejects_local_or_credentialed_sources(self) -> None:
         for url in ("https://127.0.0.1/x", "https://test.local./x", "https://a:b@example.org/"):
