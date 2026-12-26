@@ -215,15 +215,27 @@ It cannot approve or publish a production batch.
 1. Compare the batch report with the reviewed launch targets before requesting
    approval. A valid digest and decodable images can still describe an
    incomplete batch.
-2. Query the same city-specific editorial feed the app uses. Open each
+2. Check the live photo URLs against the reviewed bytes. An exact cached
+   photo can outlive a publisher link. This check records held photos and exits
+   with status 2 if a link fails, changes bytes, or returns an undecodable image.
+
+   ```sh
+   python -m trending.live_discovery_photo_audit candidate.json \
+     --reviewed-sha256 "$REVIEWED_BATCH_SHA256" --output /private/path/live-photos.json
+   ```
+
+   Commons and Flickr asset hosts are available by default. Add a reviewed
+   HTTPS image CDN with `--allow-host`. The audit pauses requests to a host
+   that returns HTTP 429 and leaves its remaining photos on hold for a later run.
+3. Query the same city-specific editorial feed the app uses. Open each
    candidate from Discover and compare the exact venue order, stop times,
    photo URLs, and credits with the reviewed packet. Swipe the Plans carousel
    to bring later cards fully into view before tapping.
-3. Check the Plan source link separately from the stop photos. Set
+4. Check the Plan source link separately from the stop photos. Set
    `route_link` in the reviewed Plan to a browsable source or route page.
    Keep the routing API evidence in `route_source` and in the travel legs.
    An older Plan without `route_link` still uses `route_source`.
-4. Withdraw the exact preview digest. Verify the preview disappears from
+5. Withdraw the exact preview digest. Verify the preview disappears from
    Discover and its detail URL returns 404. Keep the report and screenshots
    outside the repository with the reviewed data.
 
