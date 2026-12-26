@@ -273,3 +273,17 @@ bytes, and pass eligible evidence to the ranking and weekly review
 commands. OpenAI fallback remains an explicit action on the canonical
 accounting host. This workflow uses no database credentials. The weekly
 candidate still requires Stephen’s approval before production publication.
+
+When the weekly receipt contains quota deferrals, plan a bounded fallback on
+the canonical accounting host:
+
+```sh
+python -m trending.live_discovery_fallback discover-source-leads.jsonl \
+  --output-dir /private/path/discover-fallback
+```
+
+Run with a new output directory and `--execute` to call the existing metered
+OpenAI search. It uses at most one query per city, honors the shared rollout
+budget, and keeps its plan even if a request fails. Use `--limit 1` for a
+small rehearsal. Plan-only and already completed SerpApi queries are
+ineligible for fallback.
