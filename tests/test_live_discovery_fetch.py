@@ -93,7 +93,7 @@ class LiveDiscoveryFetchTests(TestCase):
             "The museum is on 31 Trần Phú and the exhibit explains the history of the site. "
             * 2
         ).strip()
-        for body_class in ("ai-blog-post-content-section42", "article__body cms-body"):
+        for body_class in ("ai-blog-post-content-section42", "article__body cms-body", "article-content"):
             with self.subTest(body_class=body_class):
                 page = BeautifulSoup(
                     '<meta property="article:published_time" content="2026-11-28">'

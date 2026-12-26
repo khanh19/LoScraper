@@ -30,7 +30,7 @@ PUBLISHER_DATE = (
 )
 # These layouts put the story in a div and use article tags for related cards.
 ARTICLE_BODY = (
-    '[itemprop="articleBody"], .article__body, [class^="ai-blog-post-content-"]'
+    '[itemprop="articleBody"], .article__body, .article-content, [class^="ai-blog-post-content-"]'
 )
 PAGE_CHROME = (
     "script, style, noscript, template, nav, header, footer, aside, form, [hidden]"
