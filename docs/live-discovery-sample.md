@@ -355,3 +355,20 @@ photo can qualify for the same venue.
 Weekly assembly records its input digest and excludes affected venues or
 Plans. Preview publication checks the latest register again before
 connecting to staging. Withdrawal continues to use the original batch.
+
+### Save Commons photo evidence for visual review
+
+For an already identified original Commons file, the photo command
+captures the file description, creator, and explicit commercial reuse
+license. It validates decoded bytes and writes them to the existing
+digest-keyed photo cache.
+
+```sh
+python -m trending.live_discovery_commons 'https://commons.wikimedia.org/wiki/File:Example.jpg' \
+  --cache /private/path/reviewed-photo-cache --receipt /private/path/commons-receipt.json
+```
+
+The receipt stays pending until a reviewer confirms the photo depicts the
+exact branch or stop. Preserve the author and license when adding that
+evidence to a candidate. Noncommercial, no-derivatives, and unverified
+licenses require a different cleared photo.
