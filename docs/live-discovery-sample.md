@@ -227,10 +227,20 @@ It cannot approve or publish a production batch.
    Commons and Flickr asset hosts are available by default. Add a reviewed
    HTTPS image CDN with `--allow-host`. The audit pauses requests to a host
    that returns HTTP 429 and leaves its remaining photos on hold for a later run.
-3. Query the same city-specific editorial feed the app uses. Open each
-   candidate from Discover and compare the exact venue order, stop times,
-   photo URLs, and credits with the reviewed packet. Swipe the Plans carousel
-   to bring later cards fully into view before tapping.
+3. Verify the exact batch against the same city feeds and detail API the app
+   uses. Use `withdrawn` after the withdrawal command and a separate receipt
+   path. The read-only command exits with status 2 if any edition disagrees
+   with the requested state. For a disposable rehearsal, pass
+   `--api http://127.0.0.1:PORT`.
+
+   ```sh
+   python -m trending.live_discovery_verify active candidate.json \
+     --reviewed-sha256 "$REVIEWED_BATCH_SHA256" --output /private/path/api-active.json
+   ```
+
+   The receipt covers rank and branch order, exact image and credit source
+   URLs, credit presence, and Plan stop times and descriptions. Open the
+   same editions from Discover on iOS as a separate rendering check.
 4. Check the Plan source link separately from the stop photos. Set
    `route_link` in the reviewed Plan to a browsable source or route page.
    Keep the routing API evidence in `route_source` and in the travel legs.
