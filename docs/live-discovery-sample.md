@@ -28,6 +28,20 @@ verified. OpenAI extraction is separately metered and use is optional.
 See [provider fallbacks](provider-fallbacks.md) for the engine's limits and
 failure behavior. The sample itself only calls SerpApi.
 
+For a specific gap, the following command uses OpenAI web search through the
+same rollout ledger as extraction. Configure `OPENAI_DATABASE_URL` for the
+existing writable local ledger and load `OPENAI_API_KEY` in the shell.
+
+```sh
+python -m trending.live_discovery_search hanoi plans \
+  "Find current student admission for the Vietnamese Women's Museum" \
+  --output /private/path/museum-search.json --execute
+```
+
+Omit `--execute` to validate the inputs without a request. The receipt includes
+cited URLs, model notes, usage, and the reserved and estimated actual cost.
+Reopen the cited pages and verify accepted evidence before using it in an edition.
+
 The first run completed four searches per city with 103 distinct links across
 websites, TikTok, Instagram, and Facebook. No paid usage was authorized by this
 command. The sample does not establish venue or itinerary readiness.
