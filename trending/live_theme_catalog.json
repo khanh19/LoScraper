@@ -1,0 +1,834 @@
+{
+  "source": "https://docs.google.com/document/d/1sBMnfUK4o7of-hukhqS-HJ0ysMJSkio4/edit",
+  "categories": [
+    "restaurant",
+    "cafe",
+    "bar",
+    "bakery",
+    "park",
+    "museum",
+    "shopping"
+  ],
+  "themes": [
+    {
+      "id": "restaurants-1",
+      "category": "restaurant",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Date Night Restaurants",
+      "vi": "Top 10 nhà hàng hẹn hò lãng mạn"
+    },
+    {
+      "id": "restaurants-2",
+      "category": "restaurant",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Spots to Soft-Launch Your Situationship",
+      "vi": "Top 10 quán để \"soft-launch\" người ấy"
+    },
+    {
+      "id": "restaurants-3",
+      "category": "restaurant",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Group Dinners for the Whole Squad",
+      "vi": "Top 10 quán tụ tập cả hội"
+    },
+    {
+      "id": "restaurants-4",
+      "category": "restaurant",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Nhậu Spots That Never Miss",
+      "vi": "Top 10 quán nhậu chưa bao giờ làm thất vọng"
+    },
+    {
+      "id": "restaurants-5",
+      "category": "restaurant",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Late-Night Eats After 11pm",
+      "vi": "Top 10 quán ăn khuya sau 11 giờ"
+    },
+    {
+      "id": "restaurants-6",
+      "category": "restaurant",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Meals Under 100k That Slap",
+      "vi": "Top 10 quán ngon dưới 100k"
+    },
+    {
+      "id": "restaurants-7",
+      "category": "restaurant",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Casual Dining Spots for Any Night of the Week",
+      "vi": "Top 10 nhà hàng casual dining cho mọi ngày"
+    },
+    {
+      "id": "restaurants-8",
+      "category": "restaurant",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Restaurants to Take Your Parents",
+      "vi": "Top 10 quán dẫn bố mẹ đi ăn"
+    },
+    {
+      "id": "restaurants-9",
+      "category": "restaurant",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Spots to Impress Out-of-Town Friends",
+      "vi": "Top 10 quán dẫn bạn phương xa"
+    },
+    {
+      "id": "restaurants-10",
+      "category": "restaurant",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Solo Dining Spots (Zero Awkwardness)",
+      "vi": "Top 10 quán đi ăn một mình không ngại"
+    },
+    {
+      "id": "restaurants-11",
+      "category": "restaurant",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Modern Vietnamese Restaurants",
+      "vi": "Top 10 nhà hàng Việt hiện đại"
+    },
+    {
+      "id": "restaurants-12",
+      "category": "restaurant",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Home-Style Spots That Taste Like Mom's",
+      "vi": "Top 10 quán cơm nhà ngon như mẹ nấu"
+    },
+    {
+      "id": "restaurants-13",
+      "category": "restaurant",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Hotpot Spots for Rainy Days",
+      "vi": "Top 10 quán lẩu cho ngày mưa"
+    },
+    {
+      "id": "restaurants-14",
+      "category": "restaurant",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 BBQ & Grill Spots",
+      "vi": "Top 10 quán nướng đáng thử"
+    },
+    {
+      "id": "restaurants-15",
+      "category": "restaurant",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Michelin Guide Restaurants (Stars, Bib Gourmand & Selected)",
+      "vi": "Top 10 nhà hàng trong Michelin Guide (Sao, Bib Gourmand & Selected)"
+    },
+    {
+      "id": "restaurants-16",
+      "category": "restaurant",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Japanese Spots, Izakaya to Omakase",
+      "vi": "Top 10 quán Nhật từ izakaya đến omakase"
+    },
+    {
+      "id": "restaurants-17",
+      "category": "restaurant",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Vegetarian & Plant-Based Spots",
+      "vi": "Top 10 quán chay ngon khó cưỡng"
+    },
+    {
+      "id": "restaurants-18",
+      "category": "restaurant",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 High-Protein, Gym-Friendly Meals",
+      "vi": "Top 10 quán eat clean giàu protein"
+    },
+    {
+      "id": "restaurants-19",
+      "category": "restaurant",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Brunch Spots Worth Waking Up For",
+      "vi": "Top 10 quán brunch đáng dậy sớm"
+    },
+    {
+      "id": "restaurants-20",
+      "category": "restaurant",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Birthday Dinner Spots",
+      "vi": "Top 10 quán tổ chức sinh nhật"
+    },
+    {
+      "id": "restaurants-21",
+      "category": "restaurant",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Most Photogenic Restaurants",
+      "vi": "Top 10 nhà hàng sống ảo đỉnh nhất"
+    },
+    {
+      "id": "restaurants-22",
+      "category": "restaurant",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Hidden Alley Gems",
+      "vi": "Top 10 quán ngon trong hẻm/ngõ"
+    },
+    {
+      "id": "restaurants-23",
+      "category": "restaurant",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Spots Actually Worth the Queue",
+      "vi": "Top 10 quán xếp hàng vẫn đáng"
+    },
+    {
+      "id": "restaurants-24",
+      "category": "restaurant",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Underrated Spots Nobody's Posting (Yet)",
+      "vi": "Top 10 quán ngon chưa ai biết"
+    },
+    {
+      "id": "restaurants-25",
+      "category": "restaurant",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Fine Dining Worth the Splurge",
+      "vi": "Top 10 fine dining đáng đồng tiền"
+    },
+    {
+      "id": "restaurants-26",
+      "category": "restaurant",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Spiciest Dishes in Town",
+      "vi": "Top 10 quán cay xé lưỡi"
+    },
+    {
+      "id": "restaurants-27",
+      "category": "restaurant",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Seafood & Ốc Spots",
+      "vi": "Top 10 quán hải sản & ốc"
+    },
+    {
+      "id": "restaurants-28",
+      "category": "restaurant",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Street Food Legends",
+      "vi": "Top 10 quán vỉa hè huyền thoại"
+    },
+    {
+      "id": "restaurants-29",
+      "category": "restaurant",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Fusion Spots Breaking the Rules",
+      "vi": "Top 10 quán fusion phá cách"
+    },
+    {
+      "id": "restaurants-30",
+      "category": "restaurant",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Post-Breakup Comfort Meals",
+      "vi": "Top 10 quán ăn \"chữa lành\" sau chia tay"
+    },
+    {
+      "id": "cafes-1",
+      "category": "cafe",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Work-From-Café Spots (Wi-Fi + Outlets)",
+      "vi": "Top 10 quán cà phê làm việc có ổ cắm"
+    },
+    {
+      "id": "cafes-2",
+      "category": "cafe",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Late-Night Study Cafés",
+      "vi": "Top 10 quán học bài mở khuya"
+    },
+    {
+      "id": "cafes-3",
+      "category": "cafe",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Specialty Coffee Spots for Real Coffee Nerds",
+      "vi": "Top 10 quán specialty cho dân sành cà phê"
+    },
+    {
+      "id": "cafes-4",
+      "category": "cafe",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Wildest Signature Drinks",
+      "vi": "Top 10 đồ uống signature độc lạ"
+    },
+    {
+      "id": "cafes-5",
+      "category": "cafe",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Aesthetic Cafés for Your Feed",
+      "vi": "Top 10 quán cà phê sống ảo"
+    },
+    {
+      "id": "cafes-6",
+      "category": "cafe",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Sunrise Cafés Worth the 6am Alarm",
+      "vi": "Top 10 quán cà phê đón bình minh"
+    },
+    {
+      "id": "cafes-7",
+      "category": "cafe",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Low-Pressure First-Date Cafés",
+      "vi": "Top 10 quán cà phê cho buổi hẹn đầu"
+    },
+    {
+      "id": "cafes-8",
+      "category": "cafe",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Matcha & Tea Spots",
+      "vi": "Top 10 quán matcha & trà"
+    },
+    {
+      "id": "cafes-9",
+      "category": "cafe",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Cafés for Main Character Alone Time",
+      "vi": "Top 10 quán ngồi một mình chill"
+    },
+    {
+      "id": "cafes-10",
+      "category": "cafe",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Old-School Cà Phê That Still Hits",
+      "vi": "Top 10 quán cà phê xưa vẫn chất"
+    },
+    {
+      "id": "bars-1",
+      "category": "bar",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Speakeasies (If You Can Find Them)",
+      "vi": "Top 10 speakeasy ẩn mình"
+    },
+    {
+      "id": "bars-2",
+      "category": "bar",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Listening Bars & Vinyl Nights",
+      "vi": "Top 10 listening bar & đêm nhạc vinyl"
+    },
+    {
+      "id": "bars-3",
+      "category": "bar",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Rooftop Bars for Golden Hour",
+      "vi": "Top 10 rooftop bar ngắm hoàng hôn"
+    },
+    {
+      "id": "bars-4",
+      "category": "bar",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Clubs Where the DJ Actually Delivers",
+      "vi": "Top 10 club quẩy tới bến"
+    },
+    {
+      "id": "bars-5",
+      "category": "bar",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Craft Beer Spots",
+      "vi": "Top 10 quán bia thủ công"
+    },
+    {
+      "id": "bars-6",
+      "category": "bar",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Cocktails with a Vietnamese Twist",
+      "vi": "Top 10 cocktail vị Việt"
+    },
+    {
+      "id": "bars-7",
+      "category": "bar",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Pre-Game Spots Before the Club",
+      "vi": "Top 10 quán \"khởi động\" trước khi đi club"
+    },
+    {
+      "id": "bars-8",
+      "category": "bar",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Bars for a Low-Key Date",
+      "vi": "Top 10 bar hẹn hò nhẹ nhàng"
+    },
+    {
+      "id": "bars-9",
+      "category": "bar",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Live Music & Stand-Up Nights",
+      "vi": "Top 10 quán nhạc sống & stand-up"
+    },
+    {
+      "id": "bars-10",
+      "category": "bar",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Top 10 Bars for Girls' Night Out",
+      "vi": "Top 10 bar cho hội chị em"
+    },
+    {
+      "id": "hcmc-1",
+      "category": "restaurant",
+      "cities": [
+        "hcmc"
+      ],
+      "en": "Top 10 Cơm Tấm Spots Saigonese Swear By",
+      "vi": "Top 10 quán cơm tấm dân Sài Gòn ruột"
+    },
+    {
+      "id": "hcmc-2",
+      "category": "restaurant",
+      "cities": [
+        "hcmc"
+      ],
+      "en": "Top 10 Bánh Mì Worth Crossing the City For",
+      "vi": "Top 10 bánh mì đáng chạy xuyên thành phố"
+    },
+    {
+      "id": "hcmc-3",
+      "category": "restaurant",
+      "cities": [
+        "hcmc"
+      ],
+      "en": "Top 10 Ốc Stops on Vĩnh Khánh",
+      "vi": "Top 10 quán ốc phố Vĩnh Khánh"
+    },
+    {
+      "id": "hcmc-4",
+      "category": "cafe",
+      "cities": [
+        "hcmc"
+      ],
+      "en": "Top 10 Thảo Điền Weekend Hangouts",
+      "vi": "Top 10 chỗ chill cuối tuần ở Thảo Điền"
+    },
+    {
+      "id": "hcmc-5",
+      "category": "cafe",
+      "cities": [
+        "hcmc"
+      ],
+      "en": "Top 10 Spots to Wait Out a Saigon Downpour",
+      "vi": "Top 10 quán \"trú mưa\" lý tưởng ở Sài Gòn"
+    },
+    {
+      "id": "hcmc-6",
+      "category": "restaurant",
+      "cities": [
+        "hcmc"
+      ],
+      "en": "Top 10 Saigon River-View Spots",
+      "vi": "Top 10 quán view sông Sài Gòn"
+    },
+    {
+      "id": "hcmc-7",
+      "category": "restaurant",
+      "cities": [
+        "hcmc"
+      ],
+      "en": "Top 10 Chợ Lớn Eats for a Food Crawl",
+      "vi": "Top 10 món ngon Chợ Lớn cho chuyến food tour"
+    },
+    {
+      "id": "hcmc-8",
+      "category": "cafe",
+      "cities": [
+        "hcmc"
+      ],
+      "en": "Top 10 Hidden Cafés in Old Apartment Blocks",
+      "vi": "Top 10 quán cà phê trong chung cư cũ"
+    },
+    {
+      "id": "hcmc-9",
+      "category": "restaurant",
+      "cities": [
+        "hcmc"
+      ],
+      "en": "Top 10 Hủ Tiếu & Late-Night Noodle Bowls",
+      "vi": "Top 10 quán hủ tiếu & mì khuya"
+    },
+    {
+      "id": "hcmc-10",
+      "category": "bar",
+      "cities": [
+        "hcmc"
+      ],
+      "en": "Top 10 Bùi Viện Alternatives Where Locals Actually Go",
+      "vi": "Top 10 chỗ đi chơi đêm \"xịn\" hơn Bùi Viện"
+    },
+    {
+      "id": "hcmc-11",
+      "category": "restaurant",
+      "cities": [
+        "hcmc"
+      ],
+      "en": "Top 10 Ăn Vặt Spots for Snack Attacks",
+      "vi": "Top 10 quán ăn vặt Sài Gòn gây nghiện"
+    },
+    {
+      "id": "hcmc-12",
+      "category": "restaurant",
+      "cities": [
+        "hcmc"
+      ],
+      "en": "Top 10 Phú Mỹ Hưng Korean & Japanese Eats",
+      "vi": "Top 10 quán Hàn – Nhật ở Phú Mỹ Hưng"
+    },
+    {
+      "id": "hcmc-13",
+      "category": "cafe",
+      "cities": [
+        "hcmc"
+      ],
+      "en": "Top 10 Cà Phê Bệt Spots for Sidewalk Vibes",
+      "vi": "Top 10 chỗ cà phê bệt chất Sài Gòn"
+    },
+    {
+      "id": "hcmc-14",
+      "category": "restaurant",
+      "cities": [
+        "hcmc"
+      ],
+      "en": "Top 10 Chè & Southern Dessert Spots",
+      "vi": "Top 10 quán chè & đồ ngọt miền Nam"
+    },
+    {
+      "id": "hcmc-15",
+      "category": "bar",
+      "cities": [
+        "hcmc"
+      ],
+      "en": "Top 10 Bình Thạnh Late-Night Hangouts",
+      "vi": "Top 10 chỗ đi đêm ở Bình Thạnh"
+    },
+    {
+      "id": "hanoi-1",
+      "category": "restaurant",
+      "cities": [
+        "hanoi"
+      ],
+      "en": "Top 10 Phở Spots Locals Will Fight You Over",
+      "vi": "Top 10 quán phở dân Hà Nội bảo vệ tới cùng"
+    },
+    {
+      "id": "hanoi-2",
+      "category": "restaurant",
+      "cities": [
+        "hanoi"
+      ],
+      "en": "Top 10 Bún Chả That Hits Different",
+      "vi": "Top 10 quán bún chả chuẩn vị"
+    },
+    {
+      "id": "hanoi-3",
+      "category": "cafe",
+      "cities": [
+        "hanoi"
+      ],
+      "en": "Top 10 Egg Coffee Spots",
+      "vi": "Top 10 quán cà phê trứng"
+    },
+    {
+      "id": "hanoi-4",
+      "category": "park",
+      "cities": [
+        "hanoi"
+      ],
+      "en": "Top 10 Hồ Tây Sunset Spots",
+      "vi": "Top 10 quán ngắm hoàng hôn Hồ Tây"
+    },
+    {
+      "id": "hanoi-5",
+      "category": "bar",
+      "cities": [
+        "hanoi"
+      ],
+      "en": "Top 10 Bia Hơi Corners Better Than Tạ Hiện",
+      "vi": "Top 10 góc bia hơi chất hơn Tạ Hiện"
+    },
+    {
+      "id": "hanoi-6",
+      "category": "cafe",
+      "cities": [
+        "hanoi"
+      ],
+      "en": "Top 10 Cozy Spots for Hanoi Winter",
+      "vi": "Top 10 quán ấm cúng cho mùa đông Hà Nội"
+    },
+    {
+      "id": "hanoi-7",
+      "category": "cafe",
+      "cities": [
+        "hanoi"
+      ],
+      "en": "Top 10 Old Quarter Rooftop Cafés",
+      "vi": "Top 10 cà phê rooftop phố cổ"
+    },
+    {
+      "id": "hanoi-8",
+      "category": "restaurant",
+      "cities": [
+        "hanoi"
+      ],
+      "en": "Top 10 Bún Đậu Mắm Tôm Spots",
+      "vi": "Top 10 quán bún đậu mắm tôm đỉnh chóp"
+    },
+    {
+      "id": "hanoi-9",
+      "category": "restaurant",
+      "cities": [
+        "hanoi"
+      ],
+      "en": "Top 10 Breakfast Spots Before Work (Bánh Cuốn, Xôi, Bún)",
+      "vi": "Top 10 quán ăn sáng trước giờ làm"
+    },
+    {
+      "id": "hanoi-10",
+      "category": "cafe",
+      "cities": [
+        "hanoi"
+      ],
+      "en": "Top 10 Bao Cấp-Era Retro Spots",
+      "vi": "Top 10 quán phong cách bao cấp hoài niệm"
+    },
+    {
+      "id": "hanoi-11",
+      "category": "restaurant",
+      "cities": [
+        "hanoi"
+      ],
+      "en": "Top 10 Trúc Bạch & Ngũ Xã Eats",
+      "vi": "Top 10 quán ngon Trúc Bạch – Ngũ Xã"
+    },
+    {
+      "id": "hanoi-12",
+      "category": "restaurant",
+      "cities": [
+        "hanoi"
+      ],
+      "en": "Top 10 Chả Cá Spots Worth the Hype",
+      "vi": "Top 10 quán chả cá đáng thử"
+    },
+    {
+      "id": "hanoi-13",
+      "category": "restaurant",
+      "cities": [
+        "hanoi"
+      ],
+      "en": "Top 10 Cầu Giấy Budget Eats for Students",
+      "vi": "Top 10 quán rẻ mà ngon cho sinh viên Cầu Giấy"
+    },
+    {
+      "id": "hanoi-14",
+      "category": "cafe",
+      "cities": [
+        "hanoi"
+      ],
+      "en": "Top 10 Cafés Hidden in French Villas",
+      "vi": "Top 10 quán cà phê trong biệt thự Pháp cổ"
+    },
+    {
+      "id": "hanoi-15",
+      "category": "restaurant",
+      "cities": [
+        "hanoi"
+      ],
+      "en": "Top 10 Chè & Kem Spots",
+      "vi": "Top 10 quán chè & kem Hà Nội"
+    }
+  ]
+}
