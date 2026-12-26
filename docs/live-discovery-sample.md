@@ -256,6 +256,8 @@ It cannot approve or publish a production batch.
    Commons and Flickr asset hosts are available by default. Add a reviewed
    HTTPS image CDN with `--allow-host`. The audit pauses requests to a host
    that returns HTTP 429 and leaves its remaining photos on hold for a later run.
+   Add `--restore-photo-cache /private/path/reviewed-photos` to restore
+   decodable files that still match the reviewed digest after a cache loss.
 3. Verify the exact batch against the same city feeds and detail API the app
    uses. Use `withdrawn` after the withdrawal command and a separate receipt
    path. The read-only command exits with status 2 if any edition disagrees

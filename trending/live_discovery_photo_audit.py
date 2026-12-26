@@ -17,7 +17,7 @@ from PIL import Image
 from requests import RequestException
 
 from trending.http import FetchError, fetch_failure_reason, public_url
-from trending.live_discovery_commons import PHOTO_FORMATS, fetch_photo
+from trending.live_discovery_commons import PHOTO_FORMATS, cache_photo, fetch_photo
 from trending.live_discovery_review import (
     Edition,
     VenueEvidence,
@@ -47,7 +47,12 @@ class PhotoCheck:
     reason: str | None = None
 
 
-def check_photo(venue: VenueEvidence, *, allowed_hosts: frozenset[str]) -> PhotoCheck:
+def check_photo(
+    venue: VenueEvidence,
+    *,
+    allowed_hosts: frozenset[str],
+    photo_cache: Path | None = None,
+) -> PhotoCheck:
     """Fetch the reviewed URL without redirects and verify the bytes decode."""
     url = venue.photo_url
     parts = urlsplit(url)
@@ -75,6 +80,8 @@ def check_photo(venue: VenueEvidence, *, allowed_hosts: frozenset[str]) -> Photo
         return PhotoCheck(
             venue.place_id, url, venue.photo_sha256, "held", "photo_not_decodable"
         )
+    if photo_cache is not None:
+        cache_photo(photo_cache / venue.photo_sha256, data)
     return PhotoCheck(venue.place_id, url, venue.photo_sha256, "verified")
 
 
@@ -145,6 +152,7 @@ def audit_photos(
     *,
     expected_digest: str,
     allowed_hosts: frozenset[str],
+    photo_cache: Path | None = None,
 ) -> list[PhotoCheck]:
     """Verify each distinct reviewed photo and suspend a host at its first 429."""
     if hashlib.sha256(payload).hexdigest() != expected_digest:
@@ -154,13 +162,16 @@ def audit_photos(
         for edition in read_editions(payload)
         for venue in edition.venues
     }
-    return audit_venues(venues.values(), allowed_hosts=allowed_hosts)
+    return audit_venues(
+        venues.values(), allowed_hosts=allowed_hosts, photo_cache=photo_cache
+    )
 
 
 def audit_venues(
     venues: Iterable[VenueEvidence],
     *,
     allowed_hosts: frozenset[str],
+    photo_cache: Path | None = None,
 ) -> list[PhotoCheck]:
     """Pace requests per provider so a full batch does not burst a public CDN."""
     checks = []
@@ -186,7 +197,9 @@ def audit_venues(
         )
         if wait > 0:
             time.sleep(wait)
-        result = check_photo(venue, allowed_hosts=allowed_hosts)
+        result = check_photo(
+            venue, allowed_hosts=allowed_hosts, photo_cache=photo_cache
+        )
         last_request[host] = time.monotonic()
         checks.append(result)
         if result.reason == "photo_http_429":
@@ -201,6 +214,11 @@ def main() -> None:
     parser.add_argument("--reviewed-sha256", required=True)
     parser.add_argument("--allow-host", action="append", default=[])
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--restore-photo-cache",
+        type=Path,
+        help="Store only decoded photos whose bytes match the reviewed SHA-256.",
+    )
     args = parser.parse_args()
     try:
         payload = args.batch.read_bytes()
@@ -209,6 +227,7 @@ def main() -> None:
                 payload,
                 expected_digest=args.reviewed_sha256,
                 allowed_hosts=DEFAULT_IMAGE_HOSTS.union(args.allow_host),
+                photo_cache=args.restore_photo_cache,
             )
             report = {
                 "batch_sha256": args.reviewed_sha256,

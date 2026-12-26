@@ -5,6 +5,8 @@ from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -56,6 +58,27 @@ class LivePhotoAuditTests(TestCase):
             result = check_photo(venue, allowed_hosts=HOSTS)
         self.assertEqual(result.status, "verified")
         fetch.assert_called_once_with(PHOTO)
+
+    def test_restore_writes_only_the_decodable_reviewed_photo(self) -> None:
+        with BytesIO() as buffer:
+            Image.new("RGB", (2, 2), "blue").save(buffer, format="PNG")
+            photo = buffer.getvalue()
+        venue = reviewed_venue(photo)
+        with (
+            TemporaryDirectory() as directory,
+            patch("trending.live_discovery_photo_audit.public_url"),
+            patch(
+                "trending.live_discovery_photo_audit.fetch_photo",
+                side_effect=[b"changed", photo],
+            ),
+        ):
+            cache = Path(directory) / "reviewed"
+            held = check_photo(venue, allowed_hosts=HOSTS, photo_cache=cache)
+            self.assertEqual(held.reason, "photo_digest_mismatch")
+            self.assertFalse(cache.exists())
+            verified = check_photo(venue, allowed_hosts=HOSTS, photo_cache=cache)
+            self.assertEqual(verified.status, "verified")
+            self.assertEqual((cache / venue.photo_sha256).read_bytes(), photo)
 
     def test_changed_and_undecodable_photos_are_held(self) -> None:
         with (
