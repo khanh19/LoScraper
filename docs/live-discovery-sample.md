@@ -86,6 +86,16 @@ The rollout uses a $200 joint reservation ceiling and a $100 OpenAI subcap.
 The existing account lifetime and request allowances still apply. Unresolved
 requests retain their reservations.
 
+
+Generate a read-only budget receipt for the weekly approval packet from the
+same ledger. Amounts are integer USD microdollars. Committed amounts include
+unresolved reservations and the larger of actual and reserved amounts per
+request. Estimated charges come from the provider receipts.
+
+```sh
+python -m trending.live_discovery_budget --output /private/path/discover-budget.json
+```
+
 The extractor does not use model search. It keeps only leads whose quoted
 text is present in the supplied source. Its output is still candidate evidence
 and must be checked for exact branch, city, freshness and photo rights.
