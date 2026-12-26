@@ -34,6 +34,101 @@
         "height": 684,
         "bytes": 140604
       }
+    },
+    {
+      "city": "hanoi",
+      "venue": "Café Giảng",
+      "place_id": "ChIJXTOF7sCrNTERY3MOxYpAo_w",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8d/Egg_coffee_Caf%C3%A9_Giang%2C_lane_39%2C_since_1946.jpg/500px-Egg_coffee_Caf%C3%A9_Giang%2C_lane_39%2C_since_1946.jpg",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Egg_coffee_Caf%C3%A9_Giang,_lane_39,_since_1946.jpg",
+      "credit": "Egg coffee Café Giang, lane 39, since 1946.jpg · Amenoc · CC0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+      "branch_evidence": "Egg coffee replaces bubble tea at the afternoon drinks stop. The alley sign identifies Giảng.",
+      "http": 200,
+      "checked_at": "2026-12-26T05:12:45.002129+00:00",
+      "decoded": {
+        "format": "JPEG",
+        "width": 500,
+        "height": 667,
+        "bytes": 83184
+      },
+      "photo_sha256": "8d6b59426c9b0aaa9c8ee4b29c897a2ad084d06b347650b1107cc931113788d2"
+    },
+    {
+      "city": "hcmc",
+      "venue": "Chợ Tân Định",
+      "place_id": "ChIJvxShM80odTER8eFLlfwiq48",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9a/Cho_Tan_Dinh-_xuan_2015_-_panoramio.jpg/500px-Cho_Tan_Dinh-_xuan_2015_-_panoramio.jpg",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Cho_Tan_Dinh-_xuan_2015_-_panoramio.jpg",
+      "credit": "Cho Tan Dinh- xuan 2015 - panoramio.jpg · trungydang · CC BY 3.0",
+      "license_url": "https://creativecommons.org/licenses/by/3.0",
+      "branch_evidence": "Start the morning at the market. The photo shows the market frontage. It identifies the destination only.",
+      "http": 200,
+      "checked_at": "2026-12-26T05:12:51.122683+00:00",
+      "decoded": {
+        "format": "JPEG",
+        "width": 500,
+        "height": 281,
+        "bytes": 60649
+      },
+      "photo_sha256": "8c516e23a3e865b01cd2437ca63748a8b4cf039d5341662ee514214a5e6300fb"
+    },
+    {
+      "city": "hcmc",
+      "venue": "Chợ Bàn Cờ",
+      "place_id": "ChIJWdOzRgAvdTERw1Dvj-ZfEmY",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0d/Cho_ban_co-_ph%C6%B0%E1%BB%9Dng_2%2C_Qu%E1%BA%ADn_3%2C_TPHCM%2C_Vi%E1%BB%87t_Nam_-_panoramio.jpg/500px-Cho_ban_co-_ph%C6%B0%E1%BB%9Dng_2%2C_Qu%E1%BA%ADn_3%2C_TPHCM%2C_Vi%E1%BB%87t_Nam_-_panoramio.jpg",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Cho_ban_co-_ph%C6%B0%E1%BB%9Dng_2,_Qu%E1%BA%ADn_3,_TPHCM,_Vi%E1%BB%87t_Nam_-_panoramio.jpg",
+      "credit": "Cho ban co- phường 2, Quận 3, TPHCM, Việt Nam - panoramio.jpg · trungydang · CC BY 3.0",
+      "license_url": "https://creativecommons.org/licenses/by/3.0",
+      "branch_evidence": "Breakfast in the market lanes replaces the named bánh mì chảo shop. Use the market as the card title.",
+      "http": 200,
+      "checked_at": "2026-12-26T05:12:53.317778+00:00",
+      "decoded": {
+        "format": "JPEG",
+        "width": 500,
+        "height": 281,
+        "bytes": 56749
+      },
+      "photo_sha256": "d475b8cb2cf69f2bd94fce89c907272603d208dd4cf696905b0b68ae95fa3be6"
+    },
+    {
+      "city": "hcmc",
+      "venue": "Bánh mì Như Lan",
+      "place_id": "ChIJtY00a0EvdTERjjc-PoasofA",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/11/Tiem_banh_nhu_Lan_%2C_ham_nghi%2C_quan_1_tphcmvn_-_panoramio.jpg/500px-Tiem_banh_nhu_Lan_%2C_ham_nghi%2C_quan_1_tphcmvn_-_panoramio.jpg",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Tiem_banh_nhu_Lan_,_ham_nghi,_quan_1_tphcmvn_-_panoramio.jpg",
+      "credit": "Tiem banh nhu Lan , ham nghi, quan 1 tphcmvn - panoramio.jpg · trungydang · CC BY 3.0",
+      "license_url": "https://creativecommons.org/licenses/by/3.0",
+      "branch_evidence": "Hàm Nghi corner storefront. The photographer geotagged the block. The Bánh Mì Như Lan listing pins 68 Hàm Nghi, one of the operator’s two Hàm Nghi addresses.",
+      "http": 200,
+      "checked_at": "2026-12-26T05:12:55.571235+00:00",
+      "decoded": {
+        "format": "JPEG",
+        "width": 500,
+        "height": 284,
+        "bytes": 59834
+      },
+      "photo_sha256": "6a1cf596b54c6d6889318e8b9df3c3d9e3d944bd0c3ff11dd324da14d272490d"
+    },
+    {
+      "city": "danang",
+      "venue": "Khu ăn uống chợ Bắc Mỹ An",
+      "place_id": "ChIJZaruXQAXQjERNBh-TXqDIlY",
+      "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/80/B%C3%A1nh_N%E1%BA%ADm.jpg/500px-B%C3%A1nh_N%E1%BA%ADm.jpg",
+      "source_url": "https://commons.wikimedia.org/wiki/File:B%C3%A1nh_N%E1%BA%ADm.jpg",
+      "credit": "Bánh Nậm.jpg · Christopher Crouzet · CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+      "branch_evidence": "Keep the same market. Show bánh nậm as pictured. The same photographer identifies this market in a companion image taken at the same coordinates.",
+      "http": 200,
+      "checked_at": "2026-12-26T05:12:57.737686+00:00",
+      "decoded": {
+        "format": "JPEG",
+        "width": 500,
+        "height": 333,
+        "bytes": 45338
+      },
+      "photo_sha256": "e0a8f0c54005aeee9bcc0182aff17f622c3ae48709935b44e9b74c5e4942f7e9"
     }
   ]
 }
