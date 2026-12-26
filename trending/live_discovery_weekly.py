@@ -5,12 +5,12 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
 from trending.live_discovery_rank import rank_theme, read_candidates
-from trending.live_discovery_review import read_editions, review_batch
+from trending.live_discovery_review import edition_record, read_editions, review_batch
 from trending.plan_audience import plan_audience_hold
 
 
@@ -63,7 +63,7 @@ def assemble_packet(
     }
     if not editions:
         return ReviewPacket(None, report)
-    return _attach_candidate(editions, report=report, photo_directory=photo_directory)
+    return _attach_candidate(editions, report=report, photo_directory=photo_directory, as_of=as_of)
 
 
 def _rank_input(item: ThemeInput, *, as_of: date) -> dict[str, object]:
@@ -85,7 +85,7 @@ def _review_plans(
         if reason:
             holds.append({"city": edition.city, "plan": edition.key, "reason": reason})
         else:
-            candidates.append(asdict(edition))
+            candidates.append(edition_record(edition))
     return candidates, holds
 
 
@@ -94,12 +94,13 @@ def _attach_candidate(
     *,
     report: dict[str, object],
     photo_directory: Path,
+    as_of: date,
 ) -> ReviewPacket:
     candidate = (json.dumps(editions, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode("utf-8")
-    preflight = review_batch(candidate, photo_directory=photo_directory)
+    preflight = review_batch(candidate, photo_directory=photo_directory, as_of=as_of)
     missing = preflight["missing_theme_categories_by_city"]
     if not isinstance(missing, dict):
-        raise ValueError("Expected theme coverage from batch preflight.")
+        raise TypeError("Expected theme coverage from batch preflight.")
     report["preflight"] = preflight
     report["status"] = (
         "ready_for_human_review"

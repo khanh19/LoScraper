@@ -126,12 +126,12 @@ def main() -> None:
         payload = args.batch.read_bytes()
         if hashlib.sha256(payload).hexdigest() != args.reviewed_sha256:
             raise ValueError("The batch bytes do not match the reviewed SHA-256.")
+        review_day = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()
         if not withdraw:
             if args.photo_dir is None:
                 raise ValueError("Publishing requires the reviewed photo cache.")
-            review_batch(payload, photo_directory=args.photo_dir)
+            review_batch(payload, photo_directory=args.photo_dir, as_of=review_day)
         editions = read_editions(payload)
-        review_day = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()
         if not withdraw:
             for edition in editions:
                 plan_audience_expiry(edition, as_of=review_day)

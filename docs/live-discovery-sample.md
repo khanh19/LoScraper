@@ -99,6 +99,9 @@ the exact branch's `dish`, integer `amount_vnd`, public HTTPS `source`, and
 Vietnam calendar date `checked_on`. The price must be below the theme's ceiling
 and verified within 30 days. A venue's price band or an undated price lead does
 not count as a named, verified dish.
+The compiler includes these prices under `menu_prices`, keyed by exact venue
+ID, in the reviewed batch bytes. Preview publication revalidates price age
+and the ceiling on the current Vietnam calendar date.
 
 Run `python -m trending.live_discovery_rank candidates.json --city hanoi
 --theme restaurants-1 --as-of YYYY-MM-DD` for a reviewed city and theme.

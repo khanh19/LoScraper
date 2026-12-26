@@ -7,11 +7,13 @@ import hashlib
 import io
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from datetime import date, datetime
 from ipaddress import ip_address
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 from PIL import Image
 
@@ -20,6 +22,7 @@ from trending.live_discovery_sample import CATALOG, CITY_NAMES
 EditionKind = Literal["theme", "plan"]
 PLAN_COUNT = 6
 RANKED_VENUE_COUNT = 10
+VENUE_REVIEW_DAYS = 30
 HEX_DIGEST = re.compile(r"[0-9a-f]{64}")
 CLOCK_TIME = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
 
@@ -82,6 +85,16 @@ class PlanAudienceReview:
 
 
 @dataclass(frozen=True)
+class MenuPrice:
+    """Document the reviewed price of a named dish at its exact branch."""
+
+    dish: str
+    amount_vnd: int
+    source: str
+    checked_on: str
+
+
+@dataclass(frozen=True)
 class Edition:
     """Preserve the order a reviewer sees on the device."""
 
@@ -96,6 +109,15 @@ class Edition:
     area: str = ""
     audience: PlanAudienceReview | None = None
     route_link: str | None = None
+    menu_prices: dict[str, MenuPrice] | None = None
+
+
+def edition_record(edition: Edition) -> dict[str, object]:
+    """Preserve the reviewed file shape for editions without a price ceiling."""
+    record = asdict(edition)
+    if edition.menu_prices is None:
+        del record["menu_prices"]
+    return record
 
 
 def public_https(value: str) -> bool:
@@ -174,19 +196,49 @@ def check_edition(edition: Edition, *, theme_cities: dict[str, set[str]]) -> Non
         raise ValueError(f"{edition.key} lists a venue more than once.")
 
 
+def menu_price_qualifies(price: MenuPrice | None, *, ceiling: int, as_of: date) -> bool:
+    """Apply the advertised limit to a current, source-backed dish price."""
+    if price is None or not isinstance(price.dish, str) or not price.dish.strip():
+        return False
+    if type(price.amount_vnd) is not int or not 0 < price.amount_vnd < ceiling:
+        return False
+    if not public_https(price.source) or not isinstance(price.checked_on, str):
+        return False
+    age = (as_of - date.fromisoformat(price.checked_on)).days
+    return 0 <= age <= VENUE_REVIEW_DAYS
+
+
+def check_edition_prices(edition: Edition, *, ceiling: int, as_of: date) -> None:
+    """Keep the reviewed dish evidence bound to every published branch."""
+    prices = edition.menu_prices or {}
+    if set(prices) != {venue.place_id for venue in edition.venues}:
+        raise ValueError(f"{edition.key} requires reviewed menu prices for every exact venue.")
+    if not all(menu_price_qualifies(price, ceiling=ceiling, as_of=as_of) for price in prices.values()):
+        raise ValueError(f"{edition.key} has invalid, stale, or over-budget menu prices.")
+
+
 def read_plan_audience(data: dict[str, object] | None) -> PlanAudienceReview | None:
     """Decode the optional audience review, keeping historical drafts readable."""
     if data is None:
         return None
     reviewer, hook, access, mentions = (data[key] for key in ("reviewer", "hook", "access", "mentions"))
     if not isinstance(reviewer, str) or not isinstance(hook, str):
-        raise ValueError("A Plan audience review requires an editor and a specific outing hook.")
+        raise TypeError("A Plan audience review requires an editor and a specific outing hook.")
     if not isinstance(access, list) or not isinstance(mentions, list):
-        raise ValueError("A Plan audience review needs structured access and trend evidence.")
+        raise TypeError("A Plan audience review needs structured access and trend evidence.")
     return PlanAudienceReview(
         reviewer, hook, tuple(PlanAccessCheck(**row) for row in access),
         tuple(PlanTrendMention(**row) for row in mentions),
     )
+
+
+def read_menu_prices(data: object) -> dict[str, MenuPrice] | None:
+    """Decode branch-keyed evidence and reject unexpected manifest shapes."""
+    if data is None:
+        return None
+    if not isinstance(data, dict):
+        raise TypeError("Expected a menu-price object keyed by exact venue ID.")
+    return {place_id: MenuPrice(**price) for place_id, price in data.items()}
 
 
 def read_editions(payload: bytes) -> list[Edition]:
@@ -200,6 +252,7 @@ def read_editions(payload: bytes) -> list[Edition]:
             "venues": [VenueEvidence(**venue) for venue in row["venues"]],
             "timings": tuple(StopTiming(**timing) for timing in row.get("timings", [])),
             "audience": read_plan_audience(row.get("audience")),
+            "menu_prices": read_menu_prices(row.get("menu_prices")),
         })
         for row in rows
     ]
@@ -231,18 +284,24 @@ def _verify_photo_files(editions: list[Edition], directory: Path) -> int:
     return len(verified)
 
 
-def review_batch(payload: bytes, *, photo_directory: Path | None = None) -> dict[str, object]:
+def review_batch(
+    payload: bytes, *, photo_directory: Path | None = None, as_of: date | None = None,
+) -> dict[str, object]:
     """Report structural readiness and freeze the exact document for approval."""
     catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
     themes = catalog["themes"] + catalog["proposed_themes"]
     theme_cities = {theme["id"]: set(theme["cities"]) for theme in themes}
     categories_by_theme = {theme["id"]: theme["category"] for theme in themes}
+    price_ceilings = {theme["id"]: theme["price_ceiling_vnd"] for theme in themes if "price_ceiling_vnd" in theme}
     editions = read_editions(payload)
     keys = {(edition.kind, edition.city, edition.key) for edition in editions}
     if len(keys) != len(editions):
         raise ValueError("The batch contains duplicate editions.")
+    review_day = as_of or datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()
     for edition in editions:
         check_edition(edition, theme_cities=theme_cities)
+        if edition.kind == "theme" and edition.key in price_ceilings:
+            check_edition_prices(edition, ceiling=price_ceilings[edition.key], as_of=review_day)
     plans = {city: sum(edition.kind == "plan" and edition.city == city for edition in editions) for city in CITY_NAMES}
     missing_categories = {
         city: sorted(set(catalog["categories"]) - {

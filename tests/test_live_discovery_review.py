@@ -6,12 +6,19 @@ import json
 import tempfile
 import unittest
 from dataclasses import asdict, replace
+from datetime import date
 from pathlib import Path
 
 from PIL import Image
 
 from trending.live_discovery_rehearse import check_plan_coordinates
-from trending.live_discovery_review import Edition, VenueEvidence, public_https, review_batch
+from trending.live_discovery_review import (
+    Edition,
+    MenuPrice,
+    VenueEvidence,
+    public_https,
+    review_batch,
+)
 
 
 class LiveDiscoveryReviewTests(unittest.TestCase):
@@ -58,6 +65,24 @@ class LiveDiscoveryReviewTests(unittest.TestCase):
         report = review_batch(json.dumps([asdict(self.theme())]).encode())
         self.assertEqual(report["status"], "requires_human_evidence_review")
         self.assertEqual(report["editions"], 1)
+
+    def test_budget_batch_binds_current_prices_to_each_exact_venue(self) -> None:
+        edition = replace(self.theme(), key="restaurants-6")
+        today = date(2026, 12, 26)
+        with self.assertRaisesRegex(ValueError, "prices for every exact venue"):
+            review_batch(json.dumps([asdict(edition)]).encode(), as_of=today)
+
+        proof = MenuPrice("Bánh mì patê", 30_000, "https://example.org/menu", "2026-12-26")
+        prices = {venue.place_id: proof for venue in edition.venues}
+        priced = replace(edition, menu_prices=prices)
+        payload = json.dumps([asdict(priced)]).encode()
+        self.assertEqual(review_batch(payload, as_of=today)["editions"], 1)
+        with self.assertRaisesRegex(ValueError, "stale"):
+            review_batch(payload, as_of=date(2027, 1, 26))
+
+        prices["different-branch"] = prices.pop(edition.venues[0].place_id)
+        with self.assertRaisesRegex(ValueError, "prices for every exact venue"):
+            review_batch(json.dumps([asdict(priced)]).encode(), as_of=today)
 
     def test_review_requires_the_exact_photo_bytes_when_a_cache_is_supplied(self) -> None:
         with io.BytesIO() as output:

@@ -7,11 +7,10 @@ from datetime import date
 from trending.live_discovery_rank import (
     Candidate,
     Mention,
-    MenuPrice,
     mention_dates,
     rank_theme,
 )
-from trending.live_discovery_review import VenueEvidence
+from trending.live_discovery_review import MenuPrice, VenueEvidence
 
 TODAY = date(2026, 12, 26)
 URL = "https://example.org/source"
@@ -60,6 +59,7 @@ class LiveDiscoveryRankTests(unittest.TestCase):
         )
         self.assertEqual(result["eligible_count"], 10)
         self.assertIsNotNone(result["edition"])
+        self.assertEqual(result["edition"]["menu_prices"]["tenth"]["amount_vnd"], 30_000)
 
     def test_ranking_is_deterministic_and_prefers_independent_venues(self) -> None:
         rows = [candidate(str(index)) for index in range(10)] + [candidate("chain", independent=False)]
