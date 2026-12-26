@@ -830,5 +830,139 @@
       "en": "Top 10 Chè & Kem Spots",
       "vi": "Top 10 quán chè & kem Hà Nội"
     }
+  ],
+  "proposed_themes": [
+    {
+      "id": "neighborhood-bakeries",
+      "category": "bakery",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Neighborhood bakeries",
+      "vi": "Tiệm bánh thủ công trong phố"
+    },
+    {
+      "id": "vietnamese-bread",
+      "category": "bakery",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Vietnamese bread shops",
+      "vi": "Tiệm bánh mì kiểu Việt"
+    },
+    {
+      "id": "local-pastry",
+      "category": "bakery",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Local pastry shops",
+      "vi": "Tiệm bánh ngọt địa phương"
+    },
+    {
+      "id": "green-walks",
+      "category": "park",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Shaded walks",
+      "vi": "Đường dạo nhiều bóng cây"
+    },
+    {
+      "id": "waterside-walks",
+      "category": "park",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Walks by the water",
+      "vi": "Đi dạo ven sông, ven hồ"
+    },
+    {
+      "id": "picnic-spots",
+      "category": "park",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Weekend picnic spots",
+      "vi": "Chỗ picnic cuối tuần"
+    },
+    {
+      "id": "local-art",
+      "category": "museum",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Independent art galleries",
+      "vi": "Phòng tranh nghệ thuật độc lập"
+    },
+    {
+      "id": "city-history",
+      "category": "museum",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "City history museums",
+      "vi": "Bảo tàng kể chuyện thành phố"
+    },
+    {
+      "id": "craft-heritage",
+      "category": "museum",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Craft and heritage exhibits",
+      "vi": "Triển lãm nghề thủ công và di sản"
+    },
+    {
+      "id": "neighborhood-markets",
+      "category": "shopping",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Neighborhood markets",
+      "vi": "Chợ dân sinh trong phố"
+    },
+    {
+      "id": "market-snacks",
+      "category": "shopping",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Markets for local snacks",
+      "vi": "Chợ có nhiều món ăn vặt"
+    },
+    {
+      "id": "craft-shopping",
+      "category": "shopping",
+      "cities": [
+        "hanoi",
+        "hcmc",
+        "danang"
+      ],
+      "en": "Local craft and design shops",
+      "vi": "Điểm mua đồ thủ công và thiết kế địa phương"
+    }
   ]
 }
