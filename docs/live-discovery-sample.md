@@ -322,3 +322,21 @@ preview date. It rejects an expired review, an altered order, missing
 branch evidence, and photo bytes reused for different venues. Rebuild
 older ranked drafts through the weekly assembler before a new preview.
 Withdrawal still uses the original batch digest.
+
+### Check a proposed Plan stop against publisher hours
+
+When an original publisher page includes structured opening hours, use the
+exact name and complete street address shown on that page to verify a
+proposed start and duration. The command returns a read-only receipt.
+
+```sh
+python -m trending.live_discovery_hours 'https://publisher.example.com/exact-branch' \
+  --allow-host publisher.example.com --name 'Exact publisher branch name' \
+  --address 'Complete publisher branch address' --weekday Saturday \
+  --arrival 11:15 --minutes 20 --output /private/path/stop-hours.json
+```
+
+The check requires a single matching branch record and one continuous
+window for the whole visit. Date-limited hours do not count as a regular
+schedule. Operators should verify holiday exceptions, access and photo
+rights before approving the Plan.
