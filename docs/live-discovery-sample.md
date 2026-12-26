@@ -186,6 +186,28 @@ Withdrawal hides only this preview and preserves its rows, shared venue
 evidence, and any QA saves. The preview command accepts only Lo_DB_DEV.
 It cannot approve or publish a production batch.
 
+### Preview verification
+
+1. Compare the batch report with the reviewed launch targets before requesting
+   approval. A valid digest and decodable images can still describe an
+   incomplete batch.
+2. Query the same city-specific editorial feed the app uses. Open each
+   candidate from Discover and compare the exact venue order, stop times,
+   photo URLs, and credits with the reviewed packet. Swipe the Plans carousel
+   to bring later cards fully into view before tapping.
+3. Check the Plan source link separately from the stop photos. Use a browsable
+   source or route page for the Plan link. Keep raw routing API evidence with
+   the travel legs.
+4. Withdraw the exact preview digest. Verify the preview disappears from
+   Discover and its detail URL returns 404. Keep the report and screenshots
+   outside the repository with the reviewed data.
+
+On December 26, a disposable PostgreSQL and loopback Encore rehearsal served
+five Plans across Hà Nội, TP.HCM, and Đà Nẵng. All 20 credited stop photos
+rendered in local iPhone simulator runs. Each Plan disappeared from Discover
+and returned 404 after withdrawal. The batch still lacked the full theme and
+Plan coverage required for release.
+
 ## Plans Near You editorial brief
 
 Plan discovery is a Gen Z city guide for ages 15–30. Prefer outings people
