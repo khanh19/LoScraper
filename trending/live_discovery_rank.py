@@ -9,30 +9,21 @@ from datetime import date
 from pathlib import Path
 
 from trending.live_discovery_review import (
-    VENUE_REVIEW_DAYS,
     Edition,
+    Mention,
     MenuPrice,
+    Rank,
+    ThemeRanking,
+    ThemeVenueCheck,
     VenueEvidence,
     check_venue,
     edition_record,
     menu_price_qualifies,
-    public_https,
+    rank_venue_check,
 )
 from trending.live_discovery_sample import CATALOG
-from trending.model import canonical
 
-MENTION_WINDOW_DAYS = 90
-RECENT_MENTION_DAYS = 30
 LIST_SIZE = 10
-
-
-@dataclass(frozen=True)
-class Mention:
-    """A reviewer-bound reference to an independent creator or publisher."""
-
-    url: str
-    publisher_id: str
-    published_on: str
 
 
 @dataclass(frozen=True)
@@ -46,53 +37,15 @@ class Candidate:
     mentions: tuple[Mention, ...]
     menu_price: MenuPrice | None = None
 
-
-@dataclass(frozen=True, order=True)
-class Rank:
-    """Sort by editorial preference, corroboration, freshness, and stable place identity."""
-
-    chain_penalty: int
-    recent_publishers: int
-    corroborating_publishers: int
-    days_since_latest: int
-    place_id: str
-
-
-def mention_dates(mentions: tuple[Mention, ...], *, as_of: date) -> list[date]:
-    """Count each source URL and each independent publisher once."""
-    publisher_dates: dict[str, date] = {}
-    seen_links: set[str] = set()
-    for mention in sorted(mentions, key=lambda item: (item.published_on, item.url, item.publisher_id), reverse=True):
-        if not public_https(mention.url) or not mention.publisher_id.strip():
-            raise ValueError("A mention requires a source link and a reviewed publisher identity.")
-        published = date.fromisoformat(mention.published_on)
-        age = (as_of - published).days
-        if age < 0:
-            raise ValueError("A mention cannot be dated after the ranking day.")
-        if age > MENTION_WINDOW_DAYS:
-            continue
-        identity = canonical(mention.url)
-        publisher = mention.publisher_id.strip().casefold()
-        if identity not in seen_links:
-            seen_links.add(identity)
-            publisher_dates.setdefault(publisher, published)
-    return list(publisher_dates.values())
+    def review_check(self) -> ThemeVenueCheck:
+        """Freeze the evidence that qualifies the branch and affects rank."""
+        return ThemeVenueCheck(self.reviewed_on, self.theme_evidence_url, self.independent, self.mentions)
 
 
 def rank_candidate(candidate: Candidate, *, city: str, as_of: date) -> Rank | None:
     """Return a sortable rank only when the reviewed evidence remains current."""
     check_venue(candidate.venue, city=city)
-    if not public_https(candidate.theme_evidence_url) or type(candidate.independent) is not bool:
-        raise ValueError("A candidate requires theme evidence and a reviewed independence classification.")
-    review_age = (as_of - date.fromisoformat(candidate.reviewed_on)).days
-    if review_age < 0:
-        raise ValueError("A venue review cannot be dated after the ranking day.")
-    dates = mention_dates(candidate.mentions, as_of=as_of)
-    if review_age > VENUE_REVIEW_DAYS or not dates:
-        return None
-    ages = [(as_of - published).days for published in dates]
-    return Rank(int(not candidate.independent), -sum(age <= RECENT_MENTION_DAYS for age in ages),
-                -len(ages), min(ages), candidate.venue.place_id)
+    return rank_venue_check(candidate.venue.place_id, candidate.review_check(), as_of=as_of)
 
 
 def rank_theme(candidates: list[Candidate], *, city: str, theme: str, as_of: date) -> dict[str, object]:
@@ -114,7 +67,7 @@ def rank_theme(candidates: list[Candidate], *, city: str, theme: str, as_of: dat
             ranked.append((rank, candidate))
     ranked.sort(key=lambda pair: pair[0])
     selected = [candidate for _, candidate in ranked[:LIST_SIZE]]
-    edition = ranked_edition(selected, city=city, theme=theme, priced=ceiling is not None)
+    edition = ranked_edition(selected, city=city, theme=theme, priced=ceiling is not None, as_of=as_of)
     return {
         "city": city, "theme": theme, "as_of": as_of.isoformat(),
         "eligible_count": len(ranked), "held_count": len(candidates) - len(ranked),
@@ -123,7 +76,7 @@ def rank_theme(candidates: list[Candidate], *, city: str, theme: str, as_of: dat
 
 
 def ranked_edition(
-    candidates: list[Candidate], *, city: str, theme: str, priced: bool,
+    candidates: list[Candidate], *, city: str, theme: str, priced: bool, as_of: date,
 ) -> dict[str, object] | None:
     """Freeze the selected venues and their required price proof together."""
     if len(candidates) != LIST_SIZE:
@@ -133,8 +86,12 @@ def ranked_edition(
         for candidate in candidates
         if candidate.menu_price is not None
     } if priced else None
+    ranking = ThemeRanking(
+        as_of.isoformat(), {candidate.venue.place_id: candidate.review_check() for candidate in candidates},
+    )
     return edition_record(Edition(
         "theme", theme, city, [candidate.venue for candidate in candidates], menu_prices=prices,
+        theme_ranking=ranking,
     ))
 
 

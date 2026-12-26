@@ -312,3 +312,13 @@ pages with no article body. Each successful capture has a separate input
 file suitable for `trending.live_discovery_extract`. A publisher date is
 saved when the page exposes one. A transport error or missing publication
 date supplies no evidence of a current venue, Plan, or image license.
+
+### Evidence attached to ranked editions
+
+The weekly candidate stores the ranking date and the reviewed branch
+evidence for every selected venue. Preflight recomputes the order as of
+that ranking date and verifies that each branch still qualifies on the
+preview date. It rejects an expired review, an altered order, missing
+branch evidence, and photo bytes reused for different venues. Rebuild
+older ranked drafts through the weekly assembler before a new preview.
+Withdrawal still uses the original batch digest.

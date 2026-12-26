@@ -130,7 +130,7 @@ def main() -> None:
         if not withdraw:
             if args.photo_dir is None:
                 raise ValueError("Publishing requires the reviewed photo cache.")
-            review_batch(payload, photo_directory=args.photo_dir, as_of=review_day)
+            review_batch(payload, photo_directory=args.photo_dir, as_of=review_day, require_theme_ranking=True)
         editions = read_editions(payload)
         if not withdraw:
             for edition in editions:

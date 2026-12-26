@@ -18,11 +18,14 @@ from zoneinfo import ZoneInfo
 from PIL import Image
 
 from trending.live_discovery_sample import CATALOG, CITY_NAMES
+from trending.model import canonical
 
 EditionKind = Literal["theme", "plan"]
 PLAN_COUNT = 6
 RANKED_VENUE_COUNT = 10
 VENUE_REVIEW_DAYS = 30
+MENTION_WINDOW_DAYS = 90
+RECENT_MENTION_DAYS = 30
 HEX_DIGEST = re.compile(r"[0-9a-f]{64}")
 CLOCK_TIME = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
 
@@ -95,6 +98,44 @@ class MenuPrice:
 
 
 @dataclass(frozen=True)
+class Mention:
+    """Bind a date and original URL to a reviewed independent publisher."""
+
+    url: str
+    publisher_id: str
+    published_on: str
+
+
+@dataclass(frozen=True)
+class ThemeVenueCheck:
+    """Record the review and corroboration for a ranked venue."""
+
+    reviewed_on: str
+    theme_evidence_url: str
+    independent: bool
+    mentions: tuple[Mention, ...]
+
+
+@dataclass(frozen=True)
+class ThemeRanking:
+    """Freeze the rank date and supporting evidence by exact branch."""
+
+    ranked_on: str
+    venue_checks: dict[str, ThemeVenueCheck]
+
+
+@dataclass(frozen=True, order=True)
+class Rank:
+    """Sort independent venues first, then by corroboration and freshness."""
+
+    chain_penalty: int
+    recent_publishers: int
+    corroborating_publishers: int
+    days_since_latest: int
+    place_id: str
+
+
+@dataclass(frozen=True)
 class Edition:
     """Preserve the order a reviewer sees on the device."""
 
@@ -110,13 +151,16 @@ class Edition:
     audience: PlanAudienceReview | None = None
     route_link: str | None = None
     menu_prices: dict[str, MenuPrice] | None = None
+    theme_ranking: ThemeRanking | None = None
 
 
 def edition_record(edition: Edition) -> dict[str, object]:
-    """Preserve the reviewed file shape for editions without a price ceiling."""
+    """Omit fields that do not apply to the edition."""
     record = asdict(edition)
     if edition.menu_prices is None:
         del record["menu_prices"]
+    if edition.theme_ranking is None:
+        del record["theme_ranking"]
     return record
 
 
@@ -196,6 +240,73 @@ def check_edition(edition: Edition, *, theme_cities: dict[str, set[str]]) -> Non
         raise ValueError(f"{edition.key} lists a venue more than once.")
 
 
+def mention_dates(mentions: tuple[Mention, ...], *, as_of: date) -> list[date]:
+    """Count each source URL and each independent publisher once."""
+    publisher_dates: dict[str, date] = {}
+    seen_links: set[str] = set()
+    for mention in sorted(mentions, key=lambda item: (item.published_on, item.url, item.publisher_id), reverse=True):
+        if not public_https(mention.url) or not mention.publisher_id.strip():
+            raise ValueError("A mention requires a source link and a reviewed publisher identity.")
+        published = date.fromisoformat(mention.published_on)
+        age = (as_of - published).days
+        if age < 0:
+            raise ValueError("A mention cannot be dated after the ranking day.")
+        if age > MENTION_WINDOW_DAYS:
+            continue
+        identity = canonical(mention.url)
+        publisher = mention.publisher_id.strip().casefold()
+        if identity not in seen_links:
+            seen_links.add(identity)
+            publisher_dates.setdefault(publisher, published)
+    return list(publisher_dates.values())
+
+
+def rank_venue_check(place_id: str, check: ThemeVenueCheck, *, as_of: date) -> Rank | None:
+    """Recompute venue eligibility and deterministic order at the given date."""
+    if not public_https(check.theme_evidence_url) or type(check.independent) is not bool:
+        raise ValueError("A candidate requires theme evidence and a reviewed independence classification.")
+    review_age = (as_of - date.fromisoformat(check.reviewed_on)).days
+    if review_age < 0:
+        raise ValueError("A venue review cannot be dated after the ranking day.")
+    dates = mention_dates(check.mentions, as_of=as_of)
+    if review_age > VENUE_REVIEW_DAYS or not dates:
+        return None
+    ages = [(as_of - published).days for published in dates]
+    return Rank(
+        int(not check.independent), -sum(age <= RECENT_MENTION_DAYS for age in ages),
+        -len(ages), min(ages), place_id,
+    )
+
+
+def check_theme_ranking(edition: Edition, *, as_of: date) -> None:
+    """Require selected branches to remain eligible in the reviewed sequence."""
+    ranking = edition.theme_ranking
+    venue_ids = [venue.place_id for venue in edition.venues]
+    if ranking is None or set(ranking.venue_checks) != set(venue_ids):
+        raise ValueError(f"{edition.key} requires rank evidence for every exact venue.")
+    ranked_on = date.fromisoformat(ranking.ranked_on)
+    if not 0 <= (as_of - ranked_on).days <= VENUE_REVIEW_DAYS:
+        raise ValueError(f"{edition.key} has a future or expired ranking date.")
+    ranks = []
+    for place_id in venue_ids:
+        check = ranking.venue_checks[place_id]
+        rank = rank_venue_check(place_id, check, as_of=ranked_on)
+        if rank is None or rank_venue_check(place_id, check, as_of=as_of) is None:
+            raise ValueError(f"{place_id} has stale or missing source evidence.")
+        ranks.append(rank)
+    if ranks != sorted(ranks):
+        raise ValueError(f"{edition.key} order does not match the reviewed ranking.")
+
+
+def check_photo_identity(editions: list[Edition]) -> None:
+    """Prevent one image file from representing different venue branches."""
+    owners: dict[str, str] = {}
+    for edition in editions:
+        for venue in edition.venues:
+            if owners.setdefault(venue.photo_sha256, venue.place_id) != venue.place_id:
+                raise ValueError("The same photo bytes cannot represent different venues.")
+
+
 def menu_price_qualifies(price: MenuPrice | None, *, ceiling: int, as_of: date) -> bool:
     """Apply the advertised limit to a current, source-backed dish price."""
     if price is None or not isinstance(price.dish, str) or not price.dish.strip():
@@ -241,6 +352,20 @@ def read_menu_prices(data: object) -> dict[str, MenuPrice] | None:
     return {place_id: MenuPrice(**price) for place_id, price in data.items()}
 
 
+def read_theme_ranking(data: object) -> ThemeRanking | None:
+    """Decode the optional branch-keyed ranking evidence."""
+    if data is None:
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("venue_checks"), dict):
+        raise TypeError("Expected a ranking object keyed by exact venue ID.")
+    return ThemeRanking(data["ranked_on"], {
+        place_id: ThemeVenueCheck(**{
+            **check, "mentions": tuple(Mention(**mention) for mention in check["mentions"]),
+        })
+        for place_id, check in data["venue_checks"].items()
+    })
+
+
 def read_editions(payload: bytes) -> list[Edition]:
     """Read candidate editions from an operator-prepared document."""
     rows = json.loads(payload)
@@ -253,6 +378,7 @@ def read_editions(payload: bytes) -> list[Edition]:
             "timings": tuple(StopTiming(**timing) for timing in row.get("timings", [])),
             "audience": read_plan_audience(row.get("audience")),
             "menu_prices": read_menu_prices(row.get("menu_prices")),
+            "theme_ranking": read_theme_ranking(row.get("theme_ranking")),
         })
         for row in rows
     ]
@@ -286,6 +412,7 @@ def _verify_photo_files(editions: list[Edition], directory: Path) -> int:
 
 def review_batch(
     payload: bytes, *, photo_directory: Path | None = None, as_of: date | None = None,
+    require_theme_ranking: bool = False,
 ) -> dict[str, object]:
     """Report structural readiness and freeze the exact document for approval."""
     catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
@@ -300,8 +427,13 @@ def review_batch(
     review_day = as_of or datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()
     for edition in editions:
         check_edition(edition, theme_cities=theme_cities)
-        if edition.kind == "theme" and edition.key in price_ceilings:
-            check_edition_prices(edition, ceiling=price_ceilings[edition.key], as_of=review_day)
+        if edition.kind == "theme":
+            if require_theme_ranking or edition.theme_ranking is not None:
+                check_theme_ranking(edition, as_of=review_day)
+            if edition.key in price_ceilings:
+                check_edition_prices(edition, ceiling=price_ceilings[edition.key], as_of=review_day)
+    if require_theme_ranking:
+        check_photo_identity(editions)
     plans = {city: sum(edition.kind == "plan" and edition.city == city for edition in editions) for city in CITY_NAMES}
     missing_categories = {
         city: sorted(set(catalog["categories"]) - {

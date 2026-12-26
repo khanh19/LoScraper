@@ -6,11 +6,14 @@ from datetime import date
 
 from trending.live_discovery_rank import (
     Candidate,
-    Mention,
-    mention_dates,
     rank_theme,
 )
-from trending.live_discovery_review import MenuPrice, VenueEvidence
+from trending.live_discovery_review import (
+    Mention,
+    MenuPrice,
+    VenueEvidence,
+    mention_dates,
+)
 
 TODAY = date(2026, 12, 26)
 URL = "https://example.org/source"

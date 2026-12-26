@@ -37,7 +37,12 @@ class LiveDiscoveryWeeklyTests(unittest.TestCase):
             Image.new("RGB", (2, 2), "red").save(image_bytes, format="PNG")
             photo = image_bytes.getvalue()
         digest = hashlib.sha256(photo).hexdigest()
-        source = theme_payload(10, digest=digest)
+        photos = [photo] + [make_photo(index) for index in range(1, 10)]
+        digests = [hashlib.sha256(data).hexdigest() for data in photos]
+        rows = json.loads(theme_payload(10, digest=digest))
+        for row, value in zip(rows, digests, strict=True):
+            row["venue"]["photo_sha256"] = value
+        source = json.dumps(rows).encode()
         with tempfile.TemporaryDirectory() as directory:
             photo_directory = Path(directory)
             with self.assertRaisesRegex(ValueError, "missing its reviewed photo file"):
@@ -45,7 +50,8 @@ class LiveDiscoveryWeeklyTests(unittest.TestCase):
                     inputs=[ThemeInput("hanoi", "restaurants-1", source)], plans=None,
                     as_of=REVIEW_DATE, photo_directory=photo_directory,
                 )
-            (photo_directory / digest).write_bytes(photo)
+            for value, data in zip(digests, photos, strict=True):
+                (photo_directory / value).write_bytes(data)
             packet = assemble_packet(
                 inputs=[ThemeInput("hanoi", "restaurants-1", source)], plans=None,
                 as_of=REVIEW_DATE, photo_directory=photo_directory,
@@ -57,7 +63,7 @@ class LiveDiscoveryWeeklyTests(unittest.TestCase):
         preflight = packet.report["preflight"]
         assert isinstance(preflight, dict)
         self.assertEqual(preflight["batch_sha256"], hashlib.sha256(packet.candidate).hexdigest())
-        self.assertEqual(preflight["distinct_photo_files_verified"], 1)
+        self.assertEqual(preflight["distinct_photo_files_verified"], 10)
 
     def test_theme_cannot_bypass_ranking_through_plan_input(self) -> None:
         payload = json.dumps([{"kind": "theme", "city": "hanoi", "key": "restaurants-1", "venues": []}])
@@ -81,3 +87,10 @@ def theme_payload(count: int, *, digest: str) -> bytes:
         }
         for i in reversed(range(count))
     ]).encode()
+
+
+def make_photo(index: int) -> bytes:
+    """Generate distinct test bytes for each venue in an edition."""
+    with io.BytesIO() as output:
+        Image.new("RGB", (2, 2), (0, index, 0)).save(output, format="PNG")
+        return output.getvalue()

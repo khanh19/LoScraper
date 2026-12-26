@@ -97,7 +97,7 @@ def _attach_candidate(
     as_of: date,
 ) -> ReviewPacket:
     candidate = (json.dumps(editions, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode("utf-8")
-    preflight = review_batch(candidate, photo_directory=photo_directory, as_of=as_of)
+    preflight = review_batch(candidate, photo_directory=photo_directory, as_of=as_of, require_theme_ranking=True)
     missing = preflight["missing_theme_categories_by_city"]
     if not isinstance(missing, dict):
         raise TypeError("Expected theme coverage from batch preflight.")

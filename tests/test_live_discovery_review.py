@@ -14,7 +14,10 @@ from PIL import Image
 from trending.live_discovery_rehearse import check_plan_coordinates
 from trending.live_discovery_review import (
     Edition,
+    Mention,
     MenuPrice,
+    ThemeRanking,
+    ThemeVenueCheck,
     VenueEvidence,
     public_https,
     review_batch,
@@ -65,6 +68,29 @@ class LiveDiscoveryReviewTests(unittest.TestCase):
         report = review_batch(json.dumps([asdict(self.theme())]).encode())
         self.assertEqual(report["status"], "requires_human_evidence_review")
         self.assertEqual(report["editions"], 1)
+
+    def test_ranked_batch_rejects_missing_mismatched_or_stale_evidence(self) -> None:
+        today = date(2026, 12, 26)
+        theme = self.theme()
+        with self.assertRaisesRegex(ValueError, "rank evidence for every exact venue"):
+            review_batch(json.dumps([asdict(theme)]).encode(), as_of=today, require_theme_ranking=True)
+
+        venues = [replace(venue, photo_sha256=f"{index:064x}") for index, venue in enumerate(theme.venues)]
+        url = "https://example.org/report"
+        check = ThemeVenueCheck("2026-12-25", url, True, (Mention(url, "publisher", "2026-12-21"),))
+        ranking = ThemeRanking(today.isoformat(), {venue.place_id: check for venue in venues})
+        edition = replace(theme, venues=venues, theme_ranking=ranking)
+        payload = json.dumps([asdict(edition)]).encode()
+        self.assertEqual(review_batch(payload, as_of=today, require_theme_ranking=True)["editions"], 1)
+        with self.assertRaisesRegex(ValueError, "stale or missing source evidence"):
+            review_batch(payload, as_of=date(2027, 1, 25), require_theme_ranking=True)
+
+        reordered = replace(edition, venues=list(reversed(venues)))
+        with self.assertRaisesRegex(ValueError, "order does not match"):
+            review_batch(json.dumps([asdict(reordered)]).encode(), as_of=today, require_theme_ranking=True)
+        reused = replace(edition, venues=[replace(venues[0], photo_sha256=venues[1].photo_sha256), *venues[1:]])
+        with self.assertRaisesRegex(ValueError, "same photo bytes"):
+            review_batch(json.dumps([asdict(reused)]).encode(), as_of=today, require_theme_ranking=True)
 
     def test_budget_batch_binds_current_prices_to_each_exact_venue(self) -> None:
         edition = replace(self.theme(), key="restaurants-6")
