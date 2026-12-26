@@ -61,3 +61,22 @@ text is present in the supplied source. Its output is still candidate evidence
 and must be checked for exact branch, city, freshness and photo rights.
 Included SerpApi searches continue to use the free allowance guard. Paid
 SerpApi and Bright Data calls are not enabled by this command.
+
+## Deterministic ranking
+
+Run `python -m trending.live_discovery_rank candidates.json --city hanoi
+--theme restaurants-1 --as-of YYYY-MM-DD` for a reviewed city and theme.
+Each input row supplies the same venue evidence as batch preflight, a review
+date, a theme evidence link, an independence classification, and mentions
+with source URL, reviewed independent publisher ID, and original publication
+date. Keep venue-owned posts as operating evidence rather than independent
+mentions. Confirm identities that cross-post across platforms before assigning
+publisher IDs.
+
+The initial policy uses a 30-day venue review window and 90-day mention window.
+Within independent venues and chains, it ranks by the number of distinct
+publishers in the last 30 days, all qualifying independent publishers, latest
+mention, and stable place ID. Exact duplicate tracking links and multiple
+mentions by one publisher cannot increase corroboration. A theme with fewer
+than ten eligible venues has no candidate edition to publish. This step uses
+reviewed input and does not grant publication approval.
