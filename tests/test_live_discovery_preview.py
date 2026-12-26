@@ -5,6 +5,7 @@ from unittest.mock import Mock, patch
 
 from trending.live_discovery_preview import (
     inspect_preview,
+    missing_preview_write_grants,
     staging_connection_parameters,
 )
 from trending.live_discovery_review import Edition
@@ -48,6 +49,10 @@ class PreviewConnectionTests(unittest.TestCase):
             patch("trending.live_discovery_preview.check_theme_catalog"),
             patch("trending.live_discovery_preview.active_city_id", return_value="hanoi-id"),
             patch(
+                "trending.live_discovery_preview.missing_preview_write_grants",
+                return_value=[],
+            ),
+            patch(
                 "trending.live_discovery_preview.resolve_edition_places",
                 side_effect=[[("place", "Park", 21.0, 106.0)], ValueError("Missing current branch photo.")],
             ),
@@ -55,7 +60,39 @@ class PreviewConnectionTests(unittest.TestCase):
             report = inspect_preview(db, editions=[theme, plan], digest=digest)
         self.assertEqual(report["status"], "staging_read_checks_blocked")
         self.assertEqual(report["conflicting_slugs"], [previous_slug])
+        self.assertEqual(report["missing_write_grants"], [])
         self.assertEqual(report["editions"], [
             {"city": "hanoi", "kind": "theme", "key": "green-walks", "matching_branches": 1},
             {"city": "hanoi", "kind": "plan", "key": "walk-to-the-park", "hold": "Missing current branch photo."},
         ])
+
+    def test_complete_sources_are_held_when_writer_lacks_withdraw_permission(
+        self,
+    ) -> None:
+        db = Mock()
+        db.execute.return_value.fetchall.return_value = []
+        digest = "a" * 64
+        hold = "UPDATE on public.place_lists (is_active)"
+        with patch(
+            "trending.live_discovery_preview.missing_preview_write_grants",
+            return_value=[hold],
+        ):
+            report = inspect_preview(db, editions=[], digest=digest)
+        self.assertEqual(report["status"], "staging_read_checks_blocked")
+        self.assertEqual(report["missing_write_grants"], [hold])
+
+    def test_permission_report_names_the_exact_missing_columns(self) -> None:
+        db = Mock()
+        db.execute.return_value.fetchall.side_effect = [
+            [],
+            [("is_active",)],
+            [],
+            [("gen_z_review_until",), ("gen_z_source_hash",)],
+        ]
+        self.assertEqual(
+            missing_preview_write_grants(db),
+            [
+                "UPDATE on public.place_lists (is_active)",
+                "INSERT on public.discovery_editorial_lists (gen_z_review_until, gen_z_source_hash)",
+            ],
+        )

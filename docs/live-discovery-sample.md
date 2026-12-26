@@ -174,16 +174,17 @@ independently checked connection fingerprint as
 `LO_DISCOVERY_PREVIEW_TARGET_SHA256`. Keep both outside Git. The editor needs
 read access to the city, venue, photo evidence, and editorial views, plus
 scoped inserts for the preview list, entries and editorial row, and permission
-to deactivate its own list. It needs no access to notification tables,
+to deactivate its own list. Give the login direct grants without membership
+in other roles. It needs no access to notification tables,
 production, or provider credentials. The venue evidence and theme catalog must
 already exist in staging with the reviewed values.
 
 Before publishing, run the same batch through the read-only inspection.
 It checks the target identity, city and theme catalog entries, exact venue
-photos, Plan coordinates, and conflicting active previews. It reports holds
-per edition and exits with status 2 when they remain. Its result confirms
-staging read checks. Transactional publication and withdrawal have their own
-checks.
+photos, Plan coordinates, and conflicting active previews. It also reports
+missing column grants for publishing or withdrawal. It exits with status 2
+when holds remain. Dry-run inspection checks grants. A transaction is still
+required to verify row-level policies, constraints, publication, and withdrawal.
 
 ```sh
 python -m trending.live_discovery_preview inspect candidate.json \
