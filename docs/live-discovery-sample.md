@@ -295,7 +295,7 @@ entries contain theme labels. Provider results supply the venue and Plan
 leads.
 
 Each week a different category or Plan source type moves to the front.
-The first three searches cover the same lane in all three cities, and the
+Without a coverage batch, the first three searches cover the same lane in all three cities, and the
 first city rotates when a lane comes back around. Even with only three
 searches above the reserve, all nine lanes get a turn. The metered fallback
 uses the deferred queue in the same order.
@@ -309,6 +309,18 @@ consuming the same quota concurrently. A run makes at most 27 searches
 and leaves the last 15 included searches available. Review the JSONL
 artifact before rerunning a live dispatch. The run stops on a provider
 failure and retains its receipt.
+
+For a local catch-up run, pin the reviewed candidate and its photo cache.
+The queue keeps all 27 searches and moves uncovered city-category combinations
+and cities with fewer than six Plans to the front. The rotation still orders
+each group. A mismatched digest or invalid reviewed evidence stops the run
+before provider calls. The same free-search reserve applies with `--execute`.
+
+```sh
+python -m trending.live_discovery_collect \
+  --coverage-batch /private/path/candidate.json --coverage-sha256 "$REVIEWED_BATCH_SHA256" \
+  --coverage-photo-dir /private/path/reviewed-photos --output catch-up-leads.jsonl
+```
 
 To investigate a specific coverage gap, set both `city` and `theme` on a manual
 dispatch, or run the same queue locally:

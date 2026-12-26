@@ -1,5 +1,6 @@
 """Verify the weekly queue and paid-provider boundary without live requests."""
 
+import hashlib
 import json
 from datetime import date, timedelta
 from pathlib import Path
@@ -11,12 +12,14 @@ from trending.live_discovery_collect import (
     CATEGORIES,
     WEEKLY_LANES,
     WEEKLY_SEARCH_LIMIT,
+    ReviewedCoverage,
     collect,
+    prioritize_gaps,
     targeted_searches,
     weekly_searches,
 )
 from trending.live_discovery_fallback import deferred_queries
-from trending.live_discovery_sample import CATALOG, CITY_NAMES
+from trending.live_discovery_sample import CATALOG, CITY_NAMES, Search
 
 AS_OF = date(2026, 12, 26)
 
@@ -100,6 +103,60 @@ class LiveDiscoveryCollectTests(TestCase):
                     {item.theme for item in following[:3]},
                 )
         self.assertCountEqual(offered_lanes, (*CATEGORIES, "plans-social", "plans-web"))
+
+    def test_reviewed_gaps_move_first_without_removing_existing_lanes(self) -> None:
+        rotation = [
+            Search("hanoi", "plans-social", "covered plan"),
+            Search("danang", "cafes-1", "missing cafe"),
+            Search("danang", "plans-web", "missing plan"),
+            Search("hcmc", "restaurants-1", "covered restaurant"),
+            Search("hanoi", "cafes-1", "missing cafe"),
+        ]
+        report = {
+            "missing_theme_categories_by_city": {
+                "hanoi": ["cafe"],
+                "hcmc": [],
+                "danang": ["cafe"],
+            },
+            "plans_by_city": {"hanoi": 6, "hcmc": 6, "danang": 5},
+        }
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            batch = root / "batch.json"
+            batch.write_bytes(b"reviewed bytes")
+            coverage = ReviewedCoverage(
+                batch, hashlib.sha256(batch.read_bytes()).hexdigest(), root
+            )
+            with patch(
+                "trending.live_discovery_collect.review_batch", return_value=report
+            ) as review:
+                queue = prioritize_gaps(rotation, coverage=coverage, as_of=AS_OF)
+        self.assertEqual(
+            queue, [rotation[1], rotation[2], rotation[4], rotation[0], rotation[3]]
+        )
+        review.assert_called_once_with(
+            b"reviewed bytes",
+            photo_directory=root,
+            as_of=AS_OF,
+            require_theme_ranking=True,
+        )
+
+    def test_digest_mismatch_stops_before_provider_or_receipt(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            receipt = root / "searches.jsonl"
+            batch = root / "batch.json"
+            batch.write_bytes(b"changed bytes")
+            coverage = ReviewedCoverage(batch, "a" * 64, root)
+            with (
+                patch("trending.live_discovery_collect.run_sample") as run,
+                self.assertRaisesRegex(ValueError, "reviewed SHA-256"),
+            ):
+                collect(
+                    receipt, as_of=AS_OF, reserve=15, execute=True, coverage=coverage
+                )
+            run.assert_not_called()
+            self.assertFalse(receipt.exists())
 
     def test_plan_only_writes_a_receipt_and_never_calls_provider(self) -> None:
         with (

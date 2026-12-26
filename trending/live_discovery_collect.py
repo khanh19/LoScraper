@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from trending.live_discovery_review import PLAN_COUNT, review_batch
 from trending.live_discovery_sample import (
     CATALOG,
     CITY_NAMES,
@@ -24,6 +27,53 @@ WEEKLY_LANES = len(CATEGORIES) + 2
 WEEKLY_SEARCH_LIMIT = len(CITY_NAMES) * WEEKLY_LANES
 ROTATION_START = date(2026, 1, 5)
 VIETNAM = ZoneInfo("Asia/Ho_Chi_Minh")
+
+
+@dataclass(frozen=True)
+class ReviewedCoverage:
+    """Pin the exact candidate and photo cache used for coverage prioritization."""
+
+    batch: Path
+    sha256: str
+    photos: Path
+
+
+def prioritize_gaps(
+    searches: list[Search],
+    *,
+    coverage: ReviewedCoverage,
+    as_of: date,
+) -> list[Search]:
+    """Keep the weekly rotation within gaps, followed by covered searches."""
+    payload = coverage.batch.read_bytes()
+    if hashlib.sha256(payload).hexdigest() != coverage.sha256:
+        raise ValueError("The coverage batch does not match the reviewed SHA-256.")
+    report = review_batch(
+        payload,
+        photo_directory=coverage.photos,
+        as_of=as_of,
+        require_theme_ranking=True,
+    )
+    missing = report["missing_theme_categories_by_city"]
+    plans = report["plans_by_city"]
+    if not isinstance(missing, dict) or not isinstance(plans, dict):
+        raise TypeError("Expected category and Plan coverage in the batch report.")
+    catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
+    categories = {
+        item["id"]: item["category"]
+        for item in catalog["themes"] + catalog["proposed_themes"]
+    }
+
+    def is_gap(search: Search) -> bool:
+        category = categories.get(search.theme)
+        if category is None:
+            count = plans[search.city]
+            if not isinstance(count, int):
+                raise TypeError("Expected a Plan count for every city.")
+            return count < PLAN_COUNT
+        return category in missing[search.city]
+
+    return sorted(searches, key=lambda search: not is_gap(search))
 
 
 def weekly_searches(*, as_of: date) -> list[Search]:
@@ -113,6 +163,7 @@ def collect(
     execute: bool,
     city: str = "",
     theme: str = "",
+    coverage: ReviewedCoverage | None = None,
 ) -> None:
     """Write a new receipt. Only explicitly enabled runs spend included quota."""
     searches = (
@@ -120,6 +171,10 @@ def collect(
         if city or theme
         else weekly_searches(as_of=as_of)
     )
+    if coverage is not None:
+        if city or theme:
+            raise ValueError("A coverage batch applies only to the weekly queue.")
+        searches = prioritize_gaps(searches, coverage=coverage, as_of=as_of)
     key = os.environ.get("SERPAPI_API_KEY") if execute else None
     if execute and not key:
         raise ValueError("SERPAPI_API_KEY is required for live collection.")
@@ -144,11 +199,25 @@ def main() -> None:
     parser.add_argument(
         "--theme", default="", help="Catalog theme ID for a targeted run."
     )
+    parser.add_argument("--coverage-batch", type=Path)
+    parser.add_argument("--coverage-sha256")
+    parser.add_argument("--coverage-photo-dir", type=Path)
     args = parser.parse_args()
     if args.reserve < 0:
         parser.error("--reserve must be zero or greater")
     if bool(args.city) != bool(args.theme):
         parser.error("--city and --theme must be provided together")
+    coverage = None
+    if args.coverage_batch or args.coverage_sha256 or args.coverage_photo_dir:
+        if not (
+            args.coverage_batch and args.coverage_sha256 and args.coverage_photo_dir
+        ):
+            parser.error(
+                "Provide the coverage batch, reviewed SHA-256 and photo directory together."
+            )
+        coverage = ReviewedCoverage(
+            args.coverage_batch, args.coverage_sha256, args.coverage_photo_dir
+        )
     try:
         collect(
             args.output,
@@ -157,6 +226,7 @@ def main() -> None:
             execute=args.execute,
             city=args.city,
             theme=args.theme,
+            coverage=coverage,
         )
     except (OSError, ProviderDisabled, TypeError, ValueError) as error:
         parser.exit(
