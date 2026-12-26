@@ -1,4 +1,4 @@
-"""Find original Commons file-page leads by exact name or venue keywords."""
+"""Find original Commons file-page leads by venue name, keywords or Commons category."""
 
 from __future__ import annotations
 
@@ -17,9 +17,10 @@ COMMONS_API = "https://commons.wikimedia.org/w/api.php"
 COMMONS_REST_SEARCH = "https://commons.wikimedia.org/w/rest.php/v1/search/page"
 FILE_PAGE = "https://commons.wikimedia.org/wiki/"
 RESULT_LIMIT = 15
+CATEGORY_FILE_LIMIT = 75
 QUERY_LIMIT = 160
 PHOTO_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp")
-SearchEngine = Literal["action", "rest"]
+SearchEngine = Literal["action", "rest", "category"]
 
 
 @dataclass(frozen=True)
@@ -30,23 +31,30 @@ class PhotoLead:
     source: str
 
 
-def file_leads(payload: object) -> list[PhotoLead]:
-    """Accept only file namespace search hits and preserve provider order."""
+def action_file_leads(payload: object, *, result_key: str) -> list[PhotoLead]:
+    """Read only file-namespace hits from an Action API list response."""
     if not isinstance(payload, dict):
         raise TypeError("Commons returned an invalid search response.")
     error = payload.get("error")
     if isinstance(error, dict) and isinstance(code := error.get("code"), str):
         raise ProviderDisabled(f"Commons search was unavailable ({code[:80]}).")
     results = payload.get("query")
-    if not isinstance(results, dict) or not isinstance(results.get("search"), list):
-        raise TypeError("Commons did not return its expected search list.")
+    if not isinstance(results, dict) or not isinstance(
+        rows := results.get(result_key), list
+    ):
+        raise TypeError(f"Commons did not return its expected {result_key} list.")
     return photo_links(
         [
             row.get("title")
-            for row in results["search"]
+            for row in rows
             if isinstance(row, dict) and row.get("ns") == 6
         ]
     )
+
+
+def file_leads(payload: object) -> list[PhotoLead]:
+    """Accept only file namespace search hits and preserve provider order."""
+    return action_file_leads(payload, result_key="search")
 
 
 def rest_file_leads(payload: object) -> list[PhotoLead]:
@@ -87,7 +95,16 @@ def search_photos(query: str, *, engine: SearchEngine = "action") -> list[PhotoL
     if engine == "rest":
         endpoint = COMMONS_REST_SEARCH
         params = {"q": terms, "limit": str(RESULT_LIMIT)}
-        parse = rest_file_leads
+    elif engine == "category":
+        endpoint = COMMONS_API
+        params = {
+            "action": "query",
+            "list": "categorymembers",
+            "cmtitle": f"Category:{terms.removeprefix('Category:')}",
+            "cmtype": "file",
+            "cmlimit": str(CATEGORY_FILE_LIMIT),
+            "format": "json",
+        }
     else:
         endpoint = COMMONS_API
         params = {
@@ -99,7 +116,6 @@ def search_photos(query: str, *, engine: SearchEngine = "action") -> list[PhotoL
             "srlimit": str(RESULT_LIMIT),
             "format": "json",
         }
-        parse = file_leads
     with requests.get(
         endpoint,
         params=params,
@@ -107,7 +123,12 @@ def search_photos(query: str, *, engine: SearchEngine = "action") -> list[PhotoL
         timeout=(8, 12),
     ) as response:
         response.raise_for_status()
-        return parse(response.json())
+        payload = response.json()
+    if engine == "rest":
+        return rest_file_leads(payload)
+    if engine == "category":
+        return action_file_leads(payload, result_key="categorymembers")
+    return file_leads(payload)
 
 
 def main() -> None:
@@ -117,9 +138,9 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
         "--engine",
-        choices=("action", "rest"),
+        choices=("action", "rest", "category"),
         default="action",
-        help="Use quote-matched Action API search or broader MediaWiki REST keyword search.",
+        help="Choose exact phrase, broader REST keywords, or a Commons category.",
     )
     args = parser.parse_args()
     try:

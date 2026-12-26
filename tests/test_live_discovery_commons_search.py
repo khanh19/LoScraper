@@ -6,6 +6,7 @@ from unittest.mock import patch
 from requests import HTTPError
 
 from trending.live_discovery_commons_search import (
+    COMMONS_API,
     COMMONS_REST_SEARCH,
     file_leads,
     search_photos,
@@ -72,6 +73,37 @@ class LiveDiscoveryCommonsSearchTests(TestCase):
                 lead.source.startswith("https://commons.wikimedia.org/wiki/File:")
                 for lead in leads
             )
+        )
+
+    def test_category_reads_only_one_bounded_page_of_image_files(self) -> None:
+        with patch("trending.live_discovery_commons_search.requests.get") as api:
+            api.return_value.__enter__.return_value.json.return_value = {
+                "continue": {"cmcontinue": "ignored"},
+                "query": {
+                    "categorymembers": [
+                        {"ns": 14, "title": "Category:Subcategory"},
+                        {"ns": 6, "title": "File:Café storefront.jpg"},
+                        {"ns": 6, "title": "File:Menu.pdf"},
+                    ]
+                },
+            }
+            leads = search_photos("Category:Cafés in Da Nang", engine="category")
+        self.assertEqual(api.call_count, 1)
+        self.assertEqual(api.call_args.args[0], COMMONS_API)
+        self.assertEqual(
+            api.call_args.kwargs["params"],
+            {
+                "action": "query",
+                "list": "categorymembers",
+                "cmtitle": "Category:Cafés in Da Nang",
+                "cmtype": "file",
+                "cmlimit": "75",
+                "format": "json",
+            },
+        )
+        self.assertEqual(
+            [lead.source for lead in leads],
+            ["https://commons.wikimedia.org/wiki/File:Caf%C3%A9_storefront.jpg"],
         )
 
     def test_rate_limit_does_not_switch_endpoints(self) -> None:

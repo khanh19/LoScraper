@@ -504,7 +504,16 @@ python -m trending.live_discovery_commons_search 'Đà Nẵng chợ' \
   --engine rest --output /private/path/commons-keyword-leads.json
 ```
 
-Both searches return unverified original file pages. Pass relevant links to
+A city or venue category can reveal original file pages whose captions do not
+match a keyword query. Category search reads up to 75 direct file members in a
+single request and leaves subcategories for a separate review.
+
+```sh
+python -m trending.live_discovery_commons_search 'Restaurants in Da Nang' \
+  --engine category --output /private/path/commons-category-leads.json
+```
+
+All three searches return unverified original file pages. Pass relevant links to
 the Commons evidence command and visually match them against original venue
 references. A busy response records a hold and stops the request. Neither
 mode switches endpoints or retries a throttled request.
