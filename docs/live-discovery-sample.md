@@ -26,3 +26,18 @@ The separate proposed theme catalog adds three Vietnam-focused themes each for
 bakeries, parks, museums, and shopping. These are search and editorial labels.
 Adding a label does not make a theme eligible for the feed. Each city still
 needs ten verified venues and cleared photographs to publish the theme.
+
+## Weekly edition preflight
+
+Use `python -m trending.live_discovery_review /private/path/batch.json` on
+a candidate file before sending it for approval. The input is an array of
+ordered edition records with `kind` (theme or plan), `key`, `city`, and
+`venues`. A Plan also includes its `route_source`. Each venue identifies
+its `place_id` and `city`, and supplies `branch_source`, `operating_source`,
+`photo_source`, `photo_license`, `photo_url`, and `photo_sha256` from
+the image verification receipt.
+
+The command reports structural failures, missing categories and Plan counts,
+and the SHA-256 of the exact candidate file. A successful preflight still
+requires a human check of the source evidence and a separate decision to
+publish that exact file. The command does not contact providers or databases.

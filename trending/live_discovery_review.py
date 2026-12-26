@@ -1,0 +1,145 @@
+"""Validate the contents of a proposed weekly Discover edition before review."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+from ipaddress import ip_address
+import json
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+from urllib.parse import urlsplit
+
+from trending.live_discovery_sample import CATALOG, CITY_NAMES
+
+EditionKind = Literal["theme", "plan"]
+PLAN_COUNT = 6
+RANKED_VENUE_COUNT = 10
+HEX_DIGEST = re.compile(r"[0-9a-f]{64}")
+
+
+@dataclass(frozen=True)
+class VenueEvidence:
+    """Bind a verified place, current operating record, and exact photo together."""
+
+    place_id: str
+    city: str
+    branch_source: str
+    operating_source: str
+    photo_source: str
+    photo_license: str
+    photo_url: str
+    photo_sha256: str
+
+
+@dataclass(frozen=True)
+class Edition:
+    """Preserve the order a reviewer sees on the device."""
+
+    kind: EditionKind
+    key: str
+    city: str
+    venues: list[VenueEvidence]
+    route_source: str | None = None
+
+
+def public_https(value: str) -> bool:
+    """Require a public HTTPS evidence address without embedded credentials."""
+    if not isinstance(value, str):
+        return False
+    url = urlsplit(value)
+    host = (url.hostname or "").rstrip(".")
+    try:
+        ip_address(host)
+    except ValueError:
+        return url.scheme == "https" and "." in host and not (
+            url.username or url.password or host.endswith((".local", ".localhost", ".internal"))
+        )
+    return False
+
+
+def check_venue(venue: VenueEvidence, *, city: str) -> None:
+    """Reject missing identity, operating evidence, license, or photo bytes receipt."""
+    if venue.city != city or not isinstance(venue.place_id, str) or not venue.place_id.strip():
+        raise ValueError("Venue identity or city does not match the edition.")
+    evidence_urls = (
+        venue.branch_source, venue.operating_source, venue.photo_source, venue.photo_license, venue.photo_url,
+    )
+    if not all(public_https(url) for url in evidence_urls):
+        raise ValueError(f"{venue.place_id} needs HTTPS venue, operating, photo and license evidence.")
+    if not isinstance(venue.photo_sha256, str) or not HEX_DIGEST.fullmatch(venue.photo_sha256):
+        raise ValueError(f"{venue.place_id} needs a verified photo digest.")
+
+
+def check_edition(edition: Edition, *, theme_cities: dict[str, set[str]]) -> None:
+    """Check one ranked list or one editorial route without publishing it."""
+    if edition.city not in CITY_NAMES or not isinstance(edition.key, str) or not edition.key.strip():
+        raise ValueError("Invalid edition identity.")
+    if edition.kind == "theme":
+        if edition.city not in theme_cities.get(edition.key, set()) or len(edition.venues) != RANKED_VENUE_COUNT:
+            raise ValueError(f"{edition.key} must be in its city catalog with exactly ten venues.")
+    elif edition.kind == "plan":
+        if len(edition.venues) not in (4, 5) or not public_https(edition.route_source or ""):
+            raise ValueError(f"{edition.key} needs four or five stops and source evidence for the route.")
+    else:
+        raise ValueError("Unknown edition kind.")
+    for venue in edition.venues:
+        check_venue(venue, city=edition.city)
+    if len({venue.place_id for venue in edition.venues}) != len(edition.venues):
+        raise ValueError(f"{edition.key} lists a venue more than once.")
+
+
+def read_editions(payload: bytes) -> list[Edition]:
+    """Read candidate editions from an operator-prepared document."""
+    rows = json.loads(payload)
+    if not isinstance(rows, list) or not rows or not all(isinstance(row, dict) for row in rows):
+        raise ValueError("Expected a nonempty array of edition records.")
+    return [Edition(**{**row, "venues": [VenueEvidence(**venue) for venue in row["venues"]]}) for row in rows]
+
+
+def review_batch(payload: bytes) -> dict[str, object]:
+    """Report structural readiness and freeze the exact document for approval."""
+    catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
+    themes = catalog["themes"] + catalog["proposed_themes"]
+    theme_cities = {theme["id"]: set(theme["cities"]) for theme in themes}
+    categories_by_theme = {theme["id"]: theme["category"] for theme in themes}
+    editions = read_editions(payload)
+    keys = {(edition.kind, edition.city, edition.key) for edition in editions}
+    if len(keys) != len(editions):
+        raise ValueError("The batch contains duplicate editions.")
+    for edition in editions:
+        check_edition(edition, theme_cities=theme_cities)
+    plans = {city: sum(edition.kind == "plan" and edition.city == city for edition in editions) for city in CITY_NAMES}
+    missing_categories = {
+        city: sorted(set(catalog["categories"]) - {
+            categories_by_theme[edition.key]
+            for edition in editions if edition.city == city and edition.kind == "theme"
+        })
+        for city in CITY_NAMES
+    }
+    return {
+        "batch_sha256": hashlib.sha256(payload).hexdigest(),
+        "editions": len(editions),
+        "plans_by_city": plans,
+        "missing_theme_categories_by_city": missing_categories,
+        "plan_launch_target_met": all(count >= PLAN_COUNT for count in plans.values()),
+        "status": "requires_human_evidence_review",
+    }
+
+
+def main() -> None:
+    """Run read-only preflight on an immutable candidate file."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("batch", type=Path)
+    args = parser.parse_args()
+    try:
+        result = review_batch(args.batch.read_bytes())
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        parser.error(str(error))
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    main()
