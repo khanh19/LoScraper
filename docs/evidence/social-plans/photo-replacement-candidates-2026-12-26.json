@@ -1,0 +1,39 @@
+{
+  "status": "awaiting_production_approval",
+  "candidates": [
+    {
+      "city": "danang",
+      "venue": "Chợ Cồn",
+      "place_id": "ChIJu6FQjzUYQjER39TMpgQVRUs",
+      "image_url": "https://live.staticflickr.com/3946/15020501734_96bb077e0f_b.jpg",
+      "source_url": "https://www.flickr.com/photos/christophercrouzet/15020501734",
+      "credit": "At the Cho Con Market of Da Nang, Vietnam · Christopher Crouzet · CC BY 2.0",
+      "license_url": "https://creativecommons.org/licenses/by/2.0/deed.en",
+      "branch_evidence": "The photographer names Chợ Cồn in Đà Nẵng and the image shows the market interior. Use this photo for the market rather than a specific food stall.",
+      "http": 200,
+      "decoded": {
+        "format": "JPEG",
+        "width": 1024,
+        "height": 683,
+        "bytes": 243885
+      }
+    },
+    {
+      "city": "danang",
+      "venue": "Bãi biển Phước Mỹ",
+      "place_id": "ChIJM4tzmYUXQjERs2IXaVijCPI",
+      "image_url": "https://live.staticflickr.com/65535/54244522989_0e0f2dd424_b.jpg",
+      "source_url": "https://www.flickr.com/photos/mustangjoe/54244522989/",
+      "credit": "Phước Mỹ Beach, Danang, Vietnam (54244522989).jpg · Mustang Joe · CC0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+      "branch_evidence": "Suggest taking a market snack to the beach for the last stop. This changes the final activity from visiting a bánh tráng vendor to a picnic.",
+      "http": 200,
+      "decoded": {
+        "format": "JPEG",
+        "width": 1024,
+        "height": 684,
+        "bytes": 140604
+      }
+    }
+  ]
+}
