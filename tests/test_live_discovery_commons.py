@@ -51,6 +51,8 @@ class LiveDiscoveryCommonsTests(TestCase):
             "https://creativecommons.org/licenses/by-nd/4.0/",
             "https://creativecommons.org/licenses/example/",
             "https://example.org/licenses/by/4.0/",
+            "https://creativecommons.org:8443/licenses/by/4.0/",
+            "https://creativecommons.org/licenses/by/4.0/deed-other",
         ):
             with self.subTest(url=url):
                 self.assertIsNone(license_url(url))

@@ -20,7 +20,7 @@ URL = "https://example.org/source"
 
 
 def candidate(identifier: str, *, reviewed_on: str = "2026-12-25", independent: bool = True) -> Candidate:
-    venue = VenueEvidence(identifier, "hanoi", URL, URL, URL, URL, URL, "a" * 64)
+    venue = VenueEvidence(identifier, "hanoi", URL, URL, URL, "https://creativecommons.org/licenses/by/4.0/", URL, "a" * 64)
     return Candidate(venue, reviewed_on, URL, independent, (Mention(URL, "local-creator", "2026-12-21"),))
 
 

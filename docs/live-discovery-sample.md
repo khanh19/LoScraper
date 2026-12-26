@@ -474,7 +474,10 @@ python -m trending.live_discovery_commons 'https://commons.wikimedia.org/wiki/Fi
 
 The receipt stays pending until a reviewer confirms the photo depicts the
 exact branch or stop. Preserve the author and license when adding that
-evidence to a candidate. Noncommercial, no-derivatives, and unverified
+evidence to a candidate. The weekly preflight accepts supported Creative Commons commercial reuse
+licenses. A public-domain mark or self-release must point to the original
+Commons file with its rights statement. The reviewer still verifies rights,
+credit and the exact branch. Noncommercial, no-derivatives and unverified
 licenses require a different cleared photo.
 
 Use the public Commons file index when the exact image URL is still a

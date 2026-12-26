@@ -149,7 +149,7 @@ def theme_payload(count: int, *, digest: str) -> bytes:
             "venue": {
                 "place_id": f"venue-{i}", "city": "hanoi", "branch_source": EVIDENCE_URL,
                 "operating_source": EVIDENCE_URL, "photo_source": EVIDENCE_URL,
-                "photo_license": EVIDENCE_URL, "photo_url": EVIDENCE_URL, "photo_sha256": digest,
+                "photo_license": "https://creativecommons.org/licenses/by/4.0/", "photo_url": EVIDENCE_URL, "photo_sha256": digest,
             },
             "reviewed_on": REVIEW_DATE.isoformat(), "theme_evidence_url": EVIDENCE_URL, "independent": True,
             "mentions": [{

@@ -69,6 +69,29 @@ class LiveDiscoveryReviewTests(unittest.TestCase):
         self.assertEqual(report["status"], "requires_human_evidence_review")
         self.assertEqual(report["editions"], 1)
 
+    def test_photo_requires_commercial_reuse_and_a_commons_record_for_public_domain(self) -> None:
+        edition = self.theme()
+        venue = edition.venues[0]
+        mark = "https://creativecommons.org/publicdomain/mark/1.0/"
+        for denied in (
+            "https://example.org/all-rights-reserved",
+            "https://creativecommons.org/licenses/by-nc/4.0/",
+            "https://creativecommons.org/licenses/by-nd/4.0/",
+            mark,
+        ):
+            with self.subTest(license=denied), self.assertRaisesRegex(
+                ValueError, "commercial reuse license"
+            ):
+                edition.venues[0] = replace(venue, photo_license=denied)
+                review_batch(json.dumps([asdict(edition)]).encode())
+
+        edition.venues[0] = replace(
+            venue,
+            photo_license=mark,
+            photo_source="https://commons.wikimedia.org/wiki/File:Venue.jpg",
+        )
+        self.assertEqual(review_batch(json.dumps([asdict(edition)]).encode())["editions"], 1)
+
     def test_ranked_batch_rejects_missing_mismatched_or_stale_evidence(self) -> None:
         today = date(2026, 12, 26)
         theme = self.theme()
@@ -150,5 +173,5 @@ class LiveDiscoveryReviewTests(unittest.TestCase):
     @staticmethod
     def theme() -> Edition:
         url = "https://example.org/source"
-        venues = [VenueEvidence(f"venue-{i}", "hanoi", url, url, url, url, url, "a" * 64) for i in range(10)]
+        venues = [VenueEvidence(f"venue-{i}", "hanoi", url, url, url, "https://creativecommons.org/licenses/by/4.0/", url, "a" * 64) for i in range(10)]
         return Edition("theme", "restaurants-1", "hanoi", venues)

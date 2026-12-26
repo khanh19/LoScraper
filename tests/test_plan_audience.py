@@ -27,7 +27,7 @@ SOURCE = "https://example.org/branch"
 
 
 def reviewed_plan() -> Edition:
-    venues = [VenueEvidence(str(i), "hanoi", SOURCE, SOURCE, SOURCE, SOURCE, SOURCE, "a" * 64) for i in range(4)]
+    venues = [VenueEvidence(str(i), "hanoi", SOURCE, SOURCE, SOURCE, "https://creativecommons.org/licenses/by/4.0/", SOURCE, "a" * 64) for i in range(4)]
     access = tuple(PlanAccessCheck(venue.place_id, SOURCE, TODAY.isoformat(), True) for venue in venues)
     mentions = (
         PlanTrendMention("0", "https://example.org/independent/1", "publisher-a", "2026-12-08"),

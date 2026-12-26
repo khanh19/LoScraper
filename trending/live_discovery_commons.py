@@ -46,9 +46,13 @@ def license_url(value: str) -> str | None:
     parts = urlsplit(value)
     path = parts.path.rstrip("/").removesuffix("/legalcode")
     last = path.rsplit("/", 1)[-1]
-    if last.startswith("deed"):
+    if last == "deed" or last.startswith("deed."):
         path = path.rsplit("/", 1)[0]
-    if parts.hostname != "creativecommons.org" or path not in OPEN_LICENSES:
+    if (
+        parts.scheme not in {"http", "https"}
+        or parts.netloc != "creativecommons.org"
+        or path not in OPEN_LICENSES
+    ):
         return None
     return f"https://creativecommons.org{path}/"
 

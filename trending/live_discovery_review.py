@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 
 from PIL import Image
 
+from trending.live_discovery_commons import license_url
 from trending.live_discovery_sample import CATALOG, CITY_NAMES
 from trending.model import canonical
 
@@ -179,6 +180,20 @@ def public_https(value: str) -> bool:
     return False
 
 
+def reviewed_photo_license(venue: VenueEvidence) -> bool:
+    """Validate supported reuse grants and require a file record for public domain."""
+    if license_url(venue.photo_license) is not None:
+        return True
+    marker = venue.photo_license.rstrip("/")
+    if marker not in {
+        "https://creativecommons.org/publicdomain/mark/1.0",
+        "https://commons.wikimedia.org/wiki/Template:PD-self",
+    }:
+        return False
+    source = urlsplit(venue.photo_source)
+    return source.netloc == "commons.wikimedia.org" and source.path.startswith("/wiki/File:")
+
+
 def check_venue(venue: VenueEvidence, *, city: str) -> None:
     """Reject missing identity, operating evidence, license, or photo bytes receipt."""
     if venue.city != city or not isinstance(venue.place_id, str) or not venue.place_id.strip():
@@ -188,6 +203,8 @@ def check_venue(venue: VenueEvidence, *, city: str) -> None:
     )
     if not all(public_https(url) for url in evidence_urls):
         raise ValueError(f"{venue.place_id} needs HTTPS venue, operating, photo and license evidence.")
+    if not reviewed_photo_license(venue):
+        raise ValueError(f"{venue.place_id} needs a supported commercial reuse license.")
     if not isinstance(venue.photo_sha256, str) or not HEX_DIGEST.fullmatch(venue.photo_sha256):
         raise ValueError(f"{venue.place_id} needs a verified photo digest.")
 
