@@ -28,6 +28,10 @@ VIETNAM = ZoneInfo("Asia/Ho_Chi_Minh")
 PUBLISHER_DATE = (
     'meta[property="article:published_time"], meta[itemprop="datePublished"]'
 )
+# These layouts put the story in a div and use article tags for related cards.
+ARTICLE_BODY = (
+    '[itemprop="articleBody"], .article__body, [class^="ai-blog-post-content-"]'
+)
 PAGE_CHROME = (
     "script, style, noscript, template, nav, header, footer, aside, form, [hidden]"
 )
@@ -98,7 +102,9 @@ def read_page(soup: BeautifulSoup) -> tuple[str, str | None]:
     """Require an article body and preserve any explicit publisher date."""
     published = soup.select_one(PUBLISHER_DATE)
     raw_date = published.get("content") if published is not None else None
-    page = soup.select_one("article") or soup.select_one("main, [role=main]")
+    page = soup.select_one(ARTICLE_BODY) or soup.select_one("article")
+    if page is None:
+        page = soup.select_one("main, [role=main]")
     if page is None:
         raise FetchError("no_article_body")
     article = copy(page)

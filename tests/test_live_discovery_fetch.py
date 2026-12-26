@@ -11,7 +11,12 @@ from bs4 import BeautifulSoup
 
 from trending.http import FetchError
 from trending.live_discovery_extract import read_source
-from trending.live_discovery_fetch import SourceLink, collect_sources, receipt_links
+from trending.live_discovery_fetch import (
+    SourceLink,
+    collect_sources,
+    read_page,
+    receipt_links,
+)
 
 
 class LiveDiscoveryFetchTests(TestCase):
@@ -82,3 +87,18 @@ class LiveDiscoveryFetchTests(TestCase):
             ["host_needs_review", "http_403", "no_article_body"],
         )
         self.assertEqual(client.get.call_count, 3)
+
+    def test_publisher_story_body_takes_precedence_over_related_cards(self) -> None:
+        text = (
+            "The museum is on 31 Trần Phú and the exhibit explains the history of the site. "
+            * 2
+        ).strip()
+        for body_class in ("ai-blog-post-content-section42", "article__body cms-body"):
+            with self.subTest(body_class=body_class):
+                page = BeautifulSoup(
+                    '<meta property="article:published_time" content="2026-11-28">'
+                    "<article>Related story about a different museum</article>"
+                    f'<div class="{body_class}"><p>{text}</p><aside>Another city</aside></div>',
+                    "html.parser",
+                )
+                self.assertEqual(read_page(page), (text, "2026-11-28"))
