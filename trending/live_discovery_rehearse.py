@@ -14,7 +14,12 @@ from urllib.parse import unquote, urlsplit
 import psycopg
 from psycopg import Connection, sql
 
-from trending.live_discovery_review import Edition, VenueEvidence, read_editions, review_batch
+from trending.live_discovery_review import (
+    Edition,
+    VenueEvidence,
+    read_editions,
+    review_batch,
+)
 from trending.live_discovery_sample import CATALOG
 
 
@@ -76,6 +81,38 @@ def edition_slug(edition: Edition, digest: str) -> str:
     return f"weekly-{edition.city}-{edition.key}-{digest[:12]}"
 
 
+def resolve_edition_places(
+    db: Connection, *, edition: Edition, city_id: str,
+) -> list[tuple[str, str, float | None, float | None]]:
+    """Resolve each stop as the same active branch and licensed photo on the target."""
+    places = [eligible_place(db, city_id=city_id, venue=venue) for venue in edition.venues]
+    if len({place[0] for place in places}) != len(places):
+        raise ValueError(f"{edition.key} contains duplicate branch aliases.")
+    if edition.kind == "plan":
+        check_plan_coordinates(places)
+        if not isinstance(edition.subtitle, str) or not isinstance(edition.area, str):
+            raise ValueError(f"{edition.key} has invalid Plan display metadata.")
+    return places
+
+
+def active_city_id(db: Connection, city_slug: str) -> str:
+    """Require the reviewed city to exist and be active in the target database."""
+    city = db.execute("SELECT id::text FROM public.cities WHERE slug = %s AND is_active", (city_slug,)).fetchone()
+    if city is None:
+        raise ValueError(f"{city_slug} is unavailable on the target.")
+    return city[0]
+
+
+def check_theme_catalog(db: Connection, *, theme: str, entry: dict[str, str]) -> None:
+    """Require canonical category and both titles before staging an editorial theme."""
+    actual = db.execute(
+        "SELECT category, title_vi, title_en FROM public.discovery_theme_catalog WHERE theme_key = %s",
+        (theme,),
+    ).fetchone()
+    if actual != (entry["category"], entry["vi"], entry["en"]):
+        raise ValueError(f"{theme} conflicts with the target theme catalog.")
+
+
 def stage_edition(
     db: Connection,
     *,
@@ -90,9 +127,7 @@ def stage_edition(
     title = themes[edition.key]["vi"] if edition.kind == "theme" else edition.title
     if not isinstance(title, str) or not title.strip():
         raise ValueError(f"{edition.key} requires the reviewed Plan title.")
-    city = db.execute("SELECT id::text FROM public.cities WHERE slug = %s AND is_active", (edition.city,)).fetchone()
-    if city is None:
-        raise ValueError(f"{edition.city} is unavailable on the target.")
+    city_id = active_city_id(db, edition.city)
     theme = edition.key if edition.kind == "theme" else None
     category = themes[edition.key]["category"] if theme else ""
     if theme and register_missing_themes:
@@ -102,23 +137,12 @@ def stage_edition(
             (theme, category, title, themes[edition.key]["en"]),
         )
     if theme:
-        actual = db.execute(
-            "SELECT category, title_vi, title_en FROM public.discovery_theme_catalog WHERE theme_key = %s",
-            (theme,),
-        ).fetchone()
-        if actual != (category, title, themes[theme]["en"]):
-            raise ValueError(f"{theme} conflicts with the target theme catalog.")
-    places = [eligible_place(db, city_id=city[0], venue=venue) for venue in edition.venues]
-    if len({place[0] for place in places}) != len(places):
-        raise ValueError(f"{slug} contains duplicate branch aliases.")
-    if not theme:
-        check_plan_coordinates(places)
-        if not isinstance(edition.subtitle, str) or not isinstance(edition.area, str):
-            raise ValueError(f"{edition.key} has invalid Plan display metadata.")
+        check_theme_catalog(db, theme=theme, entry=themes[theme])
+    places = resolve_edition_places(db, edition=edition, city_id=city_id)
     row = db.execute(
         """INSERT INTO public.place_lists (city_id, slug, title, list_type, category, subtitle, area, visibility, source_hash)
            VALUES (%s, %s, %s, %s, %s, %s, %s, 'public', %s) RETURNING id""",
-        (city[0], slug, title, "curated" if theme else "user_plan", category, edition.subtitle, edition.area, digest),
+        (city_id, slug, title, "curated" if theme else "user_plan", category, edition.subtitle, edition.area, digest),
     ).fetchone()
     if row is None:
         raise ValueError("Expected a staged list identifier.")

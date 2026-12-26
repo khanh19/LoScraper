@@ -1,8 +1,13 @@
 """Check that the Discover preview endpoint guard confines writes to Lo_DB_DEV."""
 
 import unittest
+from unittest.mock import Mock, patch
 
-from trending.live_discovery_preview import staging_connection_parameters
+from trending.live_discovery_preview import (
+    inspect_preview,
+    staging_connection_parameters,
+)
+from trending.live_discovery_review import Edition
 
 
 class PreviewConnectionTests(unittest.TestCase):
@@ -31,3 +36,26 @@ class PreviewConnectionTests(unittest.TestCase):
         for dsn in denied:
             with self.subTest(dsn=dsn), self.assertRaisesRegex(ValueError, "Lo_DB_DEV"):
                 staging_connection_parameters(dsn)
+
+    def test_inspection_holds_withdrawn_preview_and_identifies_missing_photo(self) -> None:
+        db = Mock()
+        digest = "a" * 64
+        theme = Edition("theme", "green-walks", "hanoi", [])
+        plan = Edition("plan", "walk-to-the-park", "hanoi", [])
+        previous_slug = "weekly-hanoi-green-walks-aaaaaaaaaaaa"
+        db.execute.return_value.fetchall.return_value = [(previous_slug, digest, False)]
+        with (
+            patch("trending.live_discovery_preview.check_theme_catalog"),
+            patch("trending.live_discovery_preview.active_city_id", return_value="hanoi-id"),
+            patch(
+                "trending.live_discovery_preview.resolve_edition_places",
+                side_effect=[[("place", "Park", 21.0, 106.0)], ValueError("Missing current branch photo.")],
+            ),
+        ):
+            report = inspect_preview(db, editions=[theme, plan], digest=digest)
+        self.assertEqual(report["status"], "staging_read_checks_blocked")
+        self.assertEqual(report["conflicting_slugs"], [previous_slug])
+        self.assertEqual(report["editions"], [
+            {"city": "hanoi", "kind": "theme", "key": "green-walks", "matching_branches": 1},
+            {"city": "hanoi", "kind": "plan", "key": "walk-to-the-park", "hold": "Missing current branch photo."},
+        ])

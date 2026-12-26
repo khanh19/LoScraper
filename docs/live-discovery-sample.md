@@ -178,6 +178,19 @@ to deactivate its own list. It needs no access to notification tables,
 production, or provider credentials. The venue evidence and theme catalog must
 already exist in staging with the reviewed values.
 
+Before publishing, run the same batch through the read-only inspection.
+It checks the target identity, city and theme catalog entries, exact venue
+photos, Plan coordinates, and conflicting active previews. It reports holds
+per edition and exits with status 2 when they remain. Its result confirms
+staging read checks. Transactional publication and withdrawal have their own
+checks.
+
+```sh
+python -m trending.live_discovery_preview inspect candidate.json \
+  --reviewed-sha256 "$REVIEWED_BATCH_SHA256" --photo-dir /private/path/reviewed-photos \
+  --photo-holds /private/path/photo-holds.json
+```
+
 ```sh
 python -m trending.live_discovery_preview publish candidate.json \
   --reviewed-sha256 "$REVIEWED_BATCH_SHA256" --photo-dir /private/path/reviewed-photos \

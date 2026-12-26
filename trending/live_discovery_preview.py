@@ -15,7 +15,13 @@ from psycopg import Connection
 from psycopg.conninfo import conninfo_to_dict
 
 from trending.live_discovery_photo_holds import check_photo_holds, read_photo_holds
-from trending.live_discovery_rehearse import edition_slug, stage_edition
+from trending.live_discovery_rehearse import (
+    active_city_id,
+    check_theme_catalog,
+    edition_slug,
+    resolve_edition_places,
+    stage_edition,
+)
 from trending.live_discovery_review import Edition, read_editions, review_batch
 from trending.live_discovery_sample import CATALOG
 from trending.plan_audience import plan_audience_expiry
@@ -61,6 +67,52 @@ def verify_preview_role(db: Connection) -> None:
 def _catalog() -> dict[str, dict[str, str]]:
     catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
     return {entry["id"]: entry for entry in catalog["themes"] + catalog["proposed_themes"]}
+
+
+def inspect_preview(db: Connection, *, editions: list[Edition], digest: str) -> dict[str, object]:
+    """Check exact staging sources inside a caller-provided read-only transaction."""
+    db.execute("SET LOCAL search_path = pg_catalog, public")
+    db.execute("SET LOCAL statement_timeout = '30s'")
+    slugs = [edition_slug(edition, digest) for edition in editions]
+    existing = db.execute(
+        """SELECT slug, source_hash, is_active
+           FROM public.place_lists
+           WHERE slug = ANY(%s) OR (slug LIKE 'weekly-%%' AND is_active)""",
+        (slugs,),
+    ).fetchall()
+    blocked_by = [
+        slug for slug, source_hash, active in existing
+        if slug not in slugs or source_hash != digest or not active
+    ]
+    if existing and len(existing) != len(slugs) and not blocked_by:
+        blocked_by = [slug for slug, _, _ in existing]
+    reports = _inspect_sources(db, editions=editions)
+    return {
+        "status": "staging_read_checks_blocked" if blocked_by or any(row.get("hold") for row in reports)
+        else "staging_read_checks_passed",
+        "batch_sha256": digest,
+        "conflicting_slugs": blocked_by,
+        "editions": reports,
+    }
+
+
+def _inspect_sources(db: Connection, *, editions: list[Edition]) -> list[dict[str, object]]:
+    """Report each edition whose venue or catalog evidence needs staging work."""
+    themes = _catalog()
+    reports: list[dict[str, object]] = []
+    for edition in editions:
+        row: dict[str, object] = {"city": edition.city, "kind": edition.kind, "key": edition.key}
+        try:
+            if edition.kind == "theme":
+                check_theme_catalog(db, theme=edition.key, entry=themes[edition.key])
+            city_id = active_city_id(db, edition.city)
+            places = resolve_edition_places(db, edition=edition, city_id=city_id)
+        except ValueError as error:
+            row["hold"] = str(error)
+        else:
+            row["matching_branches"] = len(places)
+        reports.append(row)
+    return reports
 
 
 def apply_preview(
@@ -117,13 +169,14 @@ def apply_preview(
 def main() -> None:
     """Require the operator to pin the reviewed bytes and the staging connection."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("publish", "withdraw"))
+    parser.add_argument("operation", choices=("inspect", "publish", "withdraw"))
     parser.add_argument("batch", type=Path)
     parser.add_argument("--reviewed-sha256", required=True)
     parser.add_argument("--photo-dir", type=Path)
     parser.add_argument("--photo-holds", type=Path)
     args = parser.parse_args()
     withdraw = args.operation == "withdraw"
+    inspect = args.operation == "inspect"
     try:
         payload = args.batch.read_bytes()
         if hashlib.sha256(payload).hexdigest() != args.reviewed_sha256:
@@ -132,7 +185,7 @@ def main() -> None:
         editions = read_editions(payload)
         if not withdraw:
             if args.photo_dir is None or args.photo_holds is None:
-                raise ValueError("Publishing requires the reviewed photo cache and current photo holds.")
+                raise ValueError("Inspecting or publishing requires the reviewed photo cache and current photo holds.")
             check_photo_holds(editions, read_photo_holds(args.photo_holds.read_bytes()))
             review_batch(payload, photo_directory=args.photo_dir, as_of=review_day, require_theme_ranking=True)
             for edition in editions:
@@ -145,8 +198,16 @@ def main() -> None:
         with psycopg.connect(
             **params, connect_timeout=5, hostaddr="", options="", gssencmode="disable",
         ) as db:
+            if inspect:
+                db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             database_target(db, expected_target)
             verify_preview_role(db)
+            if inspect:
+                report = inspect_preview(db, editions=editions, digest=args.reviewed_sha256)
+                print(json.dumps(report, ensure_ascii=False, indent=2))
+                if report["status"] != "staging_read_checks_passed":
+                    parser.exit(2)
+                return
             result = apply_preview(
                 db, editions=editions, digest=args.reviewed_sha256, withdraw=withdraw, review_day=review_day,
             )
