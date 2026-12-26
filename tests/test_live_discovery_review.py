@@ -38,6 +38,12 @@ class LiveDiscoveryReviewTests(unittest.TestCase):
         report = review_batch(json.dumps([row]).encode())
         self.assertEqual(report["plans_by_city"], {"hanoi": 1, "hcmc": 0, "danang": 0})
         self.assertFalse(report["plan_launch_target_met"])
+        row["route_link"] = "https://example.org/walking-map"
+        review_batch(json.dumps([row]).encode())
+        row["route_link"] = "http://localhost/map"
+        with self.assertRaisesRegex(ValueError, "public HTTPS Plan route link"):
+            review_batch(json.dumps([row]).encode())
+        row["route_link"] = None
         row["timings"][2]["arrival"] = "11:40"
         with self.assertRaisesRegex(ValueError, "enough time"):
             review_batch(json.dumps([row]).encode())

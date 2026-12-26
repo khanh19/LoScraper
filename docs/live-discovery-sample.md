@@ -195,9 +195,10 @@ It cannot approve or publish a production batch.
    candidate from Discover and compare the exact venue order, stop times,
    photo URLs, and credits with the reviewed packet. Swipe the Plans carousel
    to bring later cards fully into view before tapping.
-3. Check the Plan source link separately from the stop photos. Use a browsable
-   source or route page for the Plan link. Keep raw routing API evidence with
-   the travel legs.
+3. Check the Plan source link separately from the stop photos. Set
+   `route_link` in the reviewed Plan to a browsable source or route page.
+   Keep the routing API evidence in `route_source` and in the travel legs.
+   An older Plan without `route_link` still uses `route_source`.
 4. Withdraw the exact preview digest. Verify the preview disappears from
    Discover and its detail URL returns 404. Keep the report and screenshots
    outside the repository with the reviewed data.

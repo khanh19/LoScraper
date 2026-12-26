@@ -95,6 +95,7 @@ class Edition:
     subtitle: str = ""
     area: str = ""
     audience: PlanAudienceReview | None = None
+    route_link: str | None = None
 
 
 def public_https(value: str) -> bool:
@@ -162,6 +163,8 @@ def check_edition(edition: Edition, *, theme_cities: dict[str, set[str]]) -> Non
     elif edition.kind == "plan":
         if len(edition.venues) not in (4, 5) or not public_https(edition.route_source or ""):
             raise ValueError(f"{edition.key} needs four or five stops and source evidence for the route.")
+        if edition.route_link is not None and not public_https(edition.route_link):
+            raise ValueError(f"{edition.key} needs a public HTTPS Plan route link.")
         check_plan_timing(edition)
     else:
         raise ValueError("Unknown edition kind.")

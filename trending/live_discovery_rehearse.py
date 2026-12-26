@@ -130,18 +130,19 @@ def stage_edition(
                VALUES (%s, %s, %s, %s, %s, %s, %s)""",
             (row[0], place_id, f"{order}. {name}", order, *display),
         )
+    source_url = edition.route_source if theme else edition.route_link or edition.route_source
     if audience_review_until is None:
         db.execute(
             """INSERT INTO public.discovery_editorial_lists (list_id, theme_key, reviewed_at, source_url)
                VALUES (%s, %s, now(), %s)""",
-            (row[0], theme, edition.route_source),
+            (row[0], theme, source_url),
         )
     else:
         db.execute(
             """INSERT INTO public.discovery_editorial_lists
                    (list_id, reviewed_at, source_url, gen_z_review_until, gen_z_source_hash)
                VALUES (%s, now(), %s, %s, %s)""",
-            (row[0], edition.route_source, audience_review_until, digest),
+            (row[0], source_url, audience_review_until, digest),
         )
     view = "discovery_editorial_theme_venues" if theme else "discovery_editorial_venues"
     visible = db.execute(
