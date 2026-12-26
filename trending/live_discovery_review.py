@@ -384,6 +384,27 @@ def read_editions(payload: bytes) -> list[Edition]:
     ]
 
 
+class ReviewedPhotoError(ValueError):
+    """A reviewed photo is absent, altered, or undecodable in this cache."""
+
+
+def check_cached_photo(venue: VenueEvidence, directory: Path) -> None:
+    """Require a decodable file with the exact reviewed bytes."""
+    if not isinstance(venue.photo_sha256, str) or not HEX_DIGEST.fullmatch(venue.photo_sha256):
+        raise ValueError(f"{venue.place_id} needs a verified photo digest.")
+    try:
+        photo = (directory / venue.photo_sha256).read_bytes()
+    except FileNotFoundError as error:
+        raise ReviewedPhotoError(f"{venue.place_id} is missing its reviewed photo file.") from error
+    if hashlib.sha256(photo).hexdigest() != venue.photo_sha256:
+        raise ReviewedPhotoError(f"{venue.place_id} photo bytes do not match the reviewed digest.")
+    try:
+        with Image.open(io.BytesIO(photo), formats=("JPEG", "PNG", "WEBP")) as image:
+            image.load()
+    except (OSError, Image.DecompressionBombError) as error:
+        raise ReviewedPhotoError(f"{venue.place_id} reviewed photo could not be decoded.") from error
+
+
 def _verify_photo_files(editions: list[Edition], directory: Path) -> int:
     """Decode each reviewed photo and match its bytes to the batch digest.
 
@@ -395,17 +416,7 @@ def _verify_photo_files(editions: list[Edition], directory: Path) -> int:
         for venue in edition.venues:
             if venue.photo_sha256 in verified:
                 continue
-            try:
-                photo = (directory / venue.photo_sha256).read_bytes()
-            except OSError as error:
-                raise ValueError(f"{venue.place_id} is missing its reviewed photo file.") from error
-            if hashlib.sha256(photo).hexdigest() != venue.photo_sha256:
-                raise ValueError(f"{venue.place_id} photo bytes do not match the reviewed digest.")
-            try:
-                with Image.open(io.BytesIO(photo), formats=("JPEG", "PNG", "WEBP")) as image:
-                    image.load()
-            except (OSError, Image.DecompressionBombError) as error:
-                raise ValueError(f"{venue.place_id} reviewed photo could not be decoded.") from error
+            check_cached_photo(venue, directory)
             verified.add(venue.photo_sha256)
     return len(verified)
 

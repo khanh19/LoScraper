@@ -18,11 +18,15 @@ EVIDENCE_URL = "https://example.org/venue"
 
 class LiveDiscoveryWeeklyTests(unittest.TestCase):
     def test_partial_theme_is_reported_with_its_source_digest_and_no_candidate(self) -> None:
+        photo = make_photo(0)
+        digest = hashlib.sha256(photo).hexdigest()
         with tempfile.TemporaryDirectory() as directory:
-            source = theme_payload(1, digest="a" * 64)
+            photo_directory = Path(directory)
+            (photo_directory / digest).write_bytes(photo)
+            source = theme_payload(1, digest=digest)
             packet = assemble_packet(
                 inputs=[ThemeInput("hanoi", "restaurants-1", source)], plans=None,
-                as_of=REVIEW_DATE, photo_directory=Path(directory),
+                as_of=REVIEW_DATE, photo_directory=photo_directory,
             )
         self.assertIsNone(packet.candidate)
         self.assertEqual(packet.report["status"], "no_candidate_editions")
@@ -45,11 +49,16 @@ class LiveDiscoveryWeeklyTests(unittest.TestCase):
         source = json.dumps(rows).encode()
         with tempfile.TemporaryDirectory() as directory:
             photo_directory = Path(directory)
-            with self.assertRaisesRegex(ValueError, "missing its reviewed photo file"):
-                assemble_packet(
-                    inputs=[ThemeInput("hanoi", "restaurants-1", source)], plans=None,
-                    as_of=REVIEW_DATE, photo_directory=photo_directory,
-                )
+            empty_cache = assemble_packet(
+                inputs=[ThemeInput("hanoi", "restaurants-1", source)], plans=None,
+                as_of=REVIEW_DATE, photo_directory=photo_directory,
+            )
+            self.assertIsNone(empty_cache.candidate)
+            rankings = empty_cache.report["theme_rankings"]
+            assert isinstance(rankings, list)
+            self.assertEqual(rankings[0]["eligible_count"], 0)
+            self.assertEqual(rankings[0]["held_count"], 10)
+            self.assertEqual(len(rankings[0]["photo_cache_holds"]), 10)
             for value, data in zip(digests, photos, strict=True):
                 (photo_directory / value).write_bytes(data)
             packet = assemble_packet(
@@ -65,28 +74,64 @@ class LiveDiscoveryWeeklyTests(unittest.TestCase):
         self.assertEqual(preflight["batch_sha256"], hashlib.sha256(packet.candidate).hexdigest())
         self.assertEqual(preflight["distinct_photo_files_verified"], 10)
 
+    def test_missing_and_corrupt_candidates_do_not_hide_verified_alternates(self) -> None:
+        labels = ("venue-0", "venue-1")
+        photos = [make_photo(index) for index in range(12)]
+        rows = json.loads(theme_payload(12, digest="a" * 64))
+        with tempfile.TemporaryDirectory() as directory:
+            photo_directory = Path(directory)
+            for row, photo in zip(rows, photos, strict=True):
+                venue = row["venue"]
+                if venue["place_id"] == labels[1]:
+                    photo = b"valid digest but unsupported photo"
+                digest = hashlib.sha256(photo).hexdigest()
+                venue["photo_sha256"] = digest
+                if venue["place_id"] != labels[0]:
+                    (photo_directory / digest).write_bytes(photo)
+            packet = assemble_packet(
+                inputs=[ThemeInput("hanoi", "restaurants-1", json.dumps(rows).encode())],
+                plans=None, as_of=REVIEW_DATE, photo_directory=photo_directory,
+            )
+        assert packet.candidate is not None
+        editions = json.loads(packet.candidate)
+        self.assertEqual({row["place_id"] for row in editions[0]["venues"]},
+                         {f"venue-{i}" for i in range(2, 12)})
+        rankings = packet.report["theme_rankings"]
+        assert isinstance(rankings, list)
+        self.assertEqual(
+            {hold["place_id"] for hold in rankings[0]["photo_cache_holds"]}, set(labels),
+        )
+
     def test_rejected_photo_blocks_only_the_matching_branch_and_bytes(self) -> None:
-        rows = theme_payload(2, digest="a" * 64)
+        original = make_photo(0)
+        digest = hashlib.sha256(original).hexdigest()
+        rows = theme_payload(2, digest=digest)
         evidence = json.dumps([{
-            "place_id": "venue-0", "photo_sha256": "a" * 64,
+            "place_id": "venue-0", "photo_sha256": digest,
             "reason": "Unrelated venue", "source": EVIDENCE_URL,
         }]).encode()
-        packet = assemble_packet(
-            inputs=[ThemeInput("hanoi", "restaurants-1", rows)], plans=None,
-            as_of=REVIEW_DATE, photo_directory=Path("."), photo_hold_payload=evidence,
-        )
+        with tempfile.TemporaryDirectory() as directory:
+            photo_directory = Path(directory)
+            (photo_directory / digest).write_bytes(original)
+            packet = assemble_packet(
+                inputs=[ThemeInput("hanoi", "restaurants-1", rows)], plans=None,
+                as_of=REVIEW_DATE, photo_directory=photo_directory, photo_hold_payload=evidence,
+            )
+            new_photo = make_photo(1)
+            new_digest = hashlib.sha256(new_photo).hexdigest()
+            (photo_directory / new_digest).write_bytes(new_photo)
+            replacement = json.loads(rows)
+            replacement[-1]["venue"]["photo_sha256"] = new_digest
+            released = assemble_packet(
+                inputs=[ThemeInput("hanoi", "restaurants-1", json.dumps(replacement).encode())],
+                plans=None, as_of=REVIEW_DATE, photo_directory=photo_directory, photo_hold_payload=evidence,
+            )
         rankings = packet.report["theme_rankings"]
         assert isinstance(rankings, list)
         self.assertEqual(rankings[0]["eligible_count"], 1)
         self.assertEqual(rankings[0]["reviewed_photo_holds"], json.loads(evidence))
 
-        replacement = json.loads(rows)
-        replacement[-1]["venue"]["photo_sha256"] = "b" * 64
-        packet = assemble_packet(
-            inputs=[ThemeInput("hanoi", "restaurants-1", json.dumps(replacement).encode())],
-            plans=None, as_of=REVIEW_DATE, photo_directory=Path("."), photo_hold_payload=evidence,
-        )
-        rankings = packet.report["theme_rankings"]
+        rankings = released.report["theme_rankings"]
         assert isinstance(rankings, list)
         self.assertEqual(rankings[0]["eligible_count"], 2)
         self.assertNotIn("reviewed_photo_holds", rankings[0])
