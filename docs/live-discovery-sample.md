@@ -94,6 +94,12 @@ SerpApi and Bright Data calls are not enabled by this command.
 
 ## Deterministic ranking
 
+For themes with a price ceiling, attach `menu_price` to each candidate. Record
+the exact branch's `dish`, integer `amount_vnd`, public HTTPS `source`, and
+Vietnam calendar date `checked_on`. The price must be below the theme's ceiling
+and verified within 30 days. A venue's price band or an undated price lead does
+not count as a named, verified dish.
+
 Run `python -m trending.live_discovery_rank candidates.json --city hanoi
 --theme restaurants-1 --as-of YYYY-MM-DD` for a reviewed city and theme.
 Each input row supplies the same venue evidence as batch preflight, a review

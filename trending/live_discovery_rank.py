@@ -8,7 +8,12 @@ from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
 
-from trending.live_discovery_review import Edition, VenueEvidence, check_venue, public_https
+from trending.live_discovery_review import (
+    Edition,
+    VenueEvidence,
+    check_venue,
+    public_https,
+)
 from trending.live_discovery_sample import CATALOG
 from trending.model import canonical
 
@@ -28,6 +33,16 @@ class Mention:
 
 
 @dataclass(frozen=True)
+class MenuPrice:
+    """Document the reviewed price of a named dish at the candidate branch."""
+
+    dish: str
+    amount_vnd: int
+    source: str
+    checked_on: str
+
+
+@dataclass(frozen=True)
 class Candidate:
     """Review evidence for an exact venue branch and its fit for a theme."""
 
@@ -36,6 +51,7 @@ class Candidate:
     theme_evidence_url: str
     independent: bool
     mentions: tuple[Mention, ...]
+    menu_price: MenuPrice | None = None
 
 
 @dataclass(frozen=True, order=True)
@@ -86,16 +102,32 @@ def rank_candidate(candidate: Candidate, *, city: str, as_of: date) -> Rank | No
                 -len(ages), min(ages), candidate.venue.place_id)
 
 
+def menu_price_qualifies(price: MenuPrice | None, *, ceiling: int, as_of: date) -> bool:
+    """Apply the advertised limit to a current, source-backed dish price."""
+    if price is None or not isinstance(price.dish, str) or not price.dish.strip():
+        return False
+    if type(price.amount_vnd) is not int or not 0 < price.amount_vnd < ceiling:
+        return False
+    if not public_https(price.source) or not isinstance(price.checked_on, str):
+        return False
+    age = (as_of - date.fromisoformat(price.checked_on)).days
+    return 0 <= age <= VENUE_REVIEW_DAYS
+
+
 def rank_theme(candidates: list[Candidate], *, city: str, theme: str, as_of: date) -> dict[str, object]:
     """Build one ten-venue candidate edition or record why it is held."""
     catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
     entries = catalog["themes"] + catalog["proposed_themes"]
-    if not any(row["id"] == theme and city in row["cities"] for row in entries):
+    selected_theme = next((row for row in entries if row["id"] == theme and city in row["cities"]), None)
+    if selected_theme is None:
         raise ValueError("Theme is outside this city's catalog.")
+    ceiling = selected_theme.get("price_ceiling_vnd")
     if len({candidate.venue.place_id for candidate in candidates}) != len(candidates):
         raise ValueError("Combine evidence for the same venue before ranking.")
     ranked: list[tuple[Rank, VenueEvidence]] = []
     for candidate in candidates:
+        if ceiling is not None and not menu_price_qualifies(candidate.menu_price, ceiling=ceiling, as_of=as_of):
+            continue
         rank = rank_candidate(candidate, city=city, as_of=as_of)
         if rank is not None:
             ranked.append((rank, candidate.venue))
@@ -113,7 +145,7 @@ def read_candidates(payload: bytes) -> list[Candidate]:
     """Decode reviewed venue and publisher evidence from a local candidate file."""
     rows = json.loads(payload)
     if not isinstance(rows, list):
-        raise ValueError("Expected an array of reviewed venue candidates.")
+        raise TypeError("Expected an array of reviewed venue candidates.")
     return [
         Candidate(
             venue=VenueEvidence(**row["venue"]),
@@ -121,6 +153,7 @@ def read_candidates(payload: bytes) -> list[Candidate]:
             theme_evidence_url=row["theme_evidence_url"],
             independent=row["independent"],
             mentions=tuple(Mention(**value) for value in row["mentions"]),
+            menu_price=MenuPrice(**row["menu_price"]) if row.get("menu_price") is not None else None,
         )
         for row in rows
     ]

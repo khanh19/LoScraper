@@ -74,7 +74,8 @@
         "danang"
       ],
       "en": "Top 10 Meals Under 100k That Slap",
-      "vi": "Top 10 quán ngon dưới 100k"
+      "vi": "Top 10 quán ngon dưới 100k",
+      "price_ceiling_vnd": 100000
     },
     {
       "id": "restaurants-7",
