@@ -43,7 +43,7 @@ jobs:
           DISCOVER_SHEET_TOKEN: ${{ steps.sheets.outputs.access_token }}
           SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
           APPROVED_HOSTS: ${{ vars.DISCOVER_SHEETS_ALLOWED_HOSTS }}
-          FRESH_SEARCH_ENABLED: ${{ vars.DISCOVER_SOURCE_COLLECTION_ENABLED }}
+          FRESH_SEARCH_ENABLED: ${{ vars.DISCOVER_SHEETS_FRESH_SEARCH_ENABLED }}
         run: |
           set -euo pipefail
           week=$(($(date -u +%s) / 604800))

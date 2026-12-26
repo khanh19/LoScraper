@@ -26,7 +26,7 @@ then rerun only the sync job and compare the run key and result keys.
 The workflow replaces the older scheduled lead collection while enabled.
 The older workflow remains available for targeted manual searches.
 
-`DISCOVER_SOURCE_COLLECTION_ENABLED` enables fresh SerpApi queries using
+`DISCOVER_SHEETS_FRESH_SEARCH_ENABLED` enables fresh SerpApi queries using
 the existing included quota and reserve. Quota deferrals produce an OpenAI
 fallback plan in the artifact. Execute it on the canonical accounting host.
 The GitHub runner has no paid OpenAI or Apify credential and no access to
