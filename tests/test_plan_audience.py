@@ -1,12 +1,19 @@
 """Enforce current evidence and all-ages access for Plans Near You."""
 
+import hashlib
+import io
 import json
+import tempfile
 import unittest
 from dataclasses import asdict, replace
 from datetime import date
 from pathlib import Path
 
-from trending.live_discovery_review import Edition, PlanAccessCheck, PlanAudienceReview, PlanTrendMention, VenueEvidence
+from PIL import Image
+
+from trending.live_discovery_review import (
+    Edition, PlanAccessCheck, PlanAudienceReview, PlanTrendMention, StopTiming, VenueEvidence,
+)
 from trending.live_discovery_weekly import assemble_packet
 from trending.plan_audience import plan_audience_hold
 
@@ -35,6 +42,27 @@ class PlanAudienceTests(unittest.TestCase):
         self.assertEqual(packet.report["plan_holds"], [
             {"city": "hanoi", "plan": "photo-walk", "reason": "gen_z_editorial_review_required"},
         ])
+
+    def test_eligible_plan_enters_weekly_candidate_with_its_evidence(self) -> None:
+        with io.BytesIO() as buffer:
+            Image.new("RGB", (2, 2), "red").save(buffer, format="PNG")
+            photo = buffer.getvalue()
+        digest = hashlib.sha256(photo).hexdigest()
+        plan = reviewed_plan()
+        venues = [replace(venue, photo_sha256=digest) for venue in plan.venues]
+        timings = (StopTiming("09:00", 30, 0),) + tuple(
+            StopTiming(f"{hour}:00", 30, 15, SOURCE) for hour in range(10, 13)
+        )
+        plan = replace(plan, venues=venues, title="Photo walk", route_source=SOURCE, timings=timings)
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            (directory / digest).write_bytes(photo)
+            packet = assemble_packet(
+                inputs=[], plans=json.dumps([asdict(plan)]).encode(), as_of=TODAY, photo_directory=directory,
+            )
+        assert packet.candidate is not None
+        self.assertEqual(packet.report["plan_holds"], [])
+        self.assertEqual(json.loads(packet.candidate)[0]["audience"]["hook"], "Photo booth and creative workshops")
 
     def test_positive_all_ages_access_is_required_for_every_stop(self) -> None:
         plan = reviewed_plan()
