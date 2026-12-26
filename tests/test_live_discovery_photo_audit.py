@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import asdict, replace
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from io import BytesIO
 from unittest import TestCase
@@ -10,8 +11,14 @@ from unittest.mock import patch
 from PIL import Image
 
 from trending.http import FetchError
-from trending.live_discovery_photo_audit import audit_photos, audit_venues, check_photo
-from trending.live_discovery_review import VenueEvidence
+from trending.live_discovery_photo_audit import (
+    PhotoCheck,
+    audit_photos,
+    audit_venues,
+    check_photo,
+    verify_live_photo_receipt,
+)
+from trending.live_discovery_review import VenueEvidence, read_editions
 
 HOSTS = frozenset({"photos.example.org", "images.example.org"})
 PHOTO = "https://photos.example.org/venue.jpg?width=960"
@@ -116,3 +123,65 @@ class LivePhotoAuditTests(TestCase):
             )
         self.assertEqual(len(checks), 1)
         fetch.assert_called_once_with(PHOTO)
+
+    def test_publish_receipt_binds_recent_successes_to_the_exact_batch(self) -> None:
+        now = datetime(2026, 12, 26, 12, tzinfo=UTC)
+        venue = reviewed_venue(b"reviewed bytes")
+        row = asdict(
+            PhotoCheck(venue.place_id, venue.photo_url, venue.photo_sha256, "verified")
+        )
+        edition = {
+            "kind": "plan",
+            "key": "walk",
+            "city": "hanoi",
+            "venues": [asdict(venue)],
+        }
+        batch = json.dumps([edition, {**edition, "key": "repeat"}]).encode()
+        digest = sha256(batch).hexdigest()
+        report = {
+            "batch_sha256": digest,
+            "checked_at": (now - timedelta(minutes=5)).isoformat(),
+            "checked": 1,
+            "verified": 1,
+            "photos": [row],
+        }
+        editions = read_editions(batch)
+        verify_live_photo_receipt(
+            json.dumps(report).encode(),
+            editions=editions,
+            expected_digest=digest,
+            now=now,
+        )
+
+        cases = (
+            ("digest", {"batch_sha256": "b" * 64}, "reviewed batch SHA-256"),
+            (
+                "stale",
+                {"checked_at": (now - timedelta(hours=25)).isoformat()},
+                "past 24 hours",
+            ),
+            (
+                "future",
+                {"checked_at": (now + timedelta(seconds=1)).isoformat()},
+                "past 24 hours",
+            ),
+            ("held", {"photos": [{**row, "status": "held"}]}, "unverified image"),
+            (
+                "wrong-venue",
+                {"photos": [{**row, "place_id": "other"}]},
+                "cover every reviewed image",
+            ),
+            ("duplicate", {"photos": [row, row]}, "cover every reviewed image"),
+            ("counts", {"checked": True}, "counts do not match"),
+        )
+        for label, patch_report, message in cases:
+            with (
+                self.subTest(label=label),
+                self.assertRaisesRegex(ValueError, message),
+            ):
+                verify_live_photo_receipt(
+                    json.dumps({**report, **patch_report}).encode(),
+                    editions=editions,
+                    expected_digest=digest,
+                    now=now,
+                )

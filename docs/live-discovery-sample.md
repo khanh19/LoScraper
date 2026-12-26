@@ -212,10 +212,13 @@ python -m trending.live_discovery_preview inspect candidate.json \
 ```sh
 python -m trending.live_discovery_preview publish candidate.json \
   --reviewed-sha256 "$REVIEWED_BATCH_SHA256" --photo-dir /private/path/reviewed-photos \
-  --photo-holds /private/path/photo-holds.json
+  --photo-holds /private/path/photo-holds.json \
+  --live-photo-report /private/path/live-photos.json
 ```
 
-Verify the exact lists and their stops in staging and iOS. Use the same file
+Generate the live photo report with the audit command below. Publishing requires
+a successful audit for the exact batch from the previous 24 hours. Verify the
+exact lists and their stops in staging and iOS. Use the same file
 and digest to withdraw the preview when testing is done.
 
 ```sh

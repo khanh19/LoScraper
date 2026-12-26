@@ -8,7 +8,7 @@ import json
 import time
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -18,7 +18,12 @@ from requests import RequestException
 
 from trending.http import FetchError, fetch_failure_reason, public_url
 from trending.live_discovery_commons import PHOTO_FORMATS, fetch_photo
-from trending.live_discovery_review import VenueEvidence, public_https, read_editions
+from trending.live_discovery_review import (
+    Edition,
+    VenueEvidence,
+    public_https,
+    read_editions,
+)
 
 DEFAULT_IMAGE_HOSTS = frozenset(
     {
@@ -28,6 +33,7 @@ DEFAULT_IMAGE_HOSTS = frozenset(
     }
 )
 HOST_INTERVAL_SECONDS = 1
+LIVE_PHOTO_MAX_AGE = timedelta(hours=24)
 
 
 @dataclass(frozen=True)
@@ -70,6 +76,68 @@ def check_photo(venue: VenueEvidence, *, allowed_hosts: frozenset[str]) -> Photo
             venue.place_id, url, venue.photo_sha256, "held", "photo_not_decodable"
         )
     return PhotoCheck(venue.place_id, url, venue.photo_sha256, "verified")
+
+
+def verified_photo_identity(row: object) -> tuple[str, str, str]:
+    """Accept a success record for one exact venue and its reviewed image bytes."""
+    if (
+        not isinstance(row, dict)
+        or row.get("status") != "verified"
+        or row.get("reason") is not None
+    ):
+        raise ValueError("The live photo report has an unverified image.")
+    place_id, url, digest = row.get("place_id"), row.get("url"), row.get("sha256")
+    if (
+        not isinstance(place_id, str)
+        or not isinstance(url, str)
+        or not isinstance(digest, str)
+    ):
+        raise TypeError("The live photo report has an invalid image identity.")
+    return place_id, url, digest
+
+
+def verify_live_photo_receipt(
+    payload: bytes,
+    *,
+    editions: list[Edition],
+    expected_digest: str,
+    now: datetime,
+) -> None:
+    """Require a recent live fetch and digest match for every photo in the batch."""
+    report = json.loads(payload)
+    if not isinstance(report, dict) or report.get("batch_sha256") != expected_digest:
+        raise ValueError(
+            "The live photo report does not match the reviewed batch SHA-256."
+        )
+    stamp = report.get("checked_at")
+    if not isinstance(stamp, str):
+        raise TypeError("The live photo report has no check timestamp.")
+    checked_at = datetime.fromisoformat(stamp)
+    if checked_at.tzinfo is None or not now - LIVE_PHOTO_MAX_AGE <= checked_at <= now:
+        raise ValueError(
+            "The live photo report requires a check within the past 24 hours."
+        )
+    photos = report.get("photos")
+    if not isinstance(photos, list):
+        raise TypeError("The live photo report has no photo results.")
+    expected = {
+        (venue.place_id, venue.photo_url, venue.photo_sha256)
+        for edition in editions
+        for venue in edition.venues
+    }
+    observed = {verified_photo_identity(row) for row in photos}
+    count = len(expected)
+    if observed != expected or len(photos) != count:
+        raise ValueError(
+            "The live photo report must cover every reviewed image exactly once."
+        )
+    if (
+        type(report.get("checked")) is not int
+        or type(report.get("verified")) is not int
+        or report["checked"] != count
+        or report["verified"] != count
+    ):
+        raise ValueError("The live photo report counts do not match its photo results.")
 
 
 def audit_photos(
