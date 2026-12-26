@@ -65,6 +65,32 @@ class LiveDiscoveryWeeklyTests(unittest.TestCase):
         self.assertEqual(preflight["batch_sha256"], hashlib.sha256(packet.candidate).hexdigest())
         self.assertEqual(preflight["distinct_photo_files_verified"], 10)
 
+    def test_rejected_photo_blocks_only_the_matching_branch_and_bytes(self) -> None:
+        rows = theme_payload(2, digest="a" * 64)
+        evidence = json.dumps([{
+            "place_id": "venue-0", "photo_sha256": "a" * 64,
+            "reason": "Unrelated venue", "source": EVIDENCE_URL,
+        }]).encode()
+        packet = assemble_packet(
+            inputs=[ThemeInput("hanoi", "restaurants-1", rows)], plans=None,
+            as_of=REVIEW_DATE, photo_directory=Path("."), photo_hold_payload=evidence,
+        )
+        rankings = packet.report["theme_rankings"]
+        assert isinstance(rankings, list)
+        self.assertEqual(rankings[0]["eligible_count"], 1)
+        self.assertEqual(rankings[0]["reviewed_photo_holds"], json.loads(evidence))
+
+        replacement = json.loads(rows)
+        replacement[-1]["venue"]["photo_sha256"] = "b" * 64
+        packet = assemble_packet(
+            inputs=[ThemeInput("hanoi", "restaurants-1", json.dumps(replacement).encode())],
+            plans=None, as_of=REVIEW_DATE, photo_directory=Path("."), photo_hold_payload=evidence,
+        )
+        rankings = packet.report["theme_rankings"]
+        assert isinstance(rankings, list)
+        self.assertEqual(rankings[0]["eligible_count"], 2)
+        self.assertNotIn("reviewed_photo_holds", rankings[0])
+
     def test_theme_cannot_bypass_ranking_through_plan_input(self) -> None:
         payload = json.dumps([{"kind": "theme", "city": "hanoi", "key": "restaurants-1", "venues": []}])
         with self.assertRaisesRegex(ValueError, "only contain Plans"):

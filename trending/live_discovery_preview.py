@@ -14,6 +14,7 @@ import psycopg
 from psycopg import Connection
 from psycopg.conninfo import conninfo_to_dict
 
+from trending.live_discovery_photo_holds import check_photo_holds, read_photo_holds
 from trending.live_discovery_rehearse import edition_slug, stage_edition
 from trending.live_discovery_review import Edition, read_editions, review_batch
 from trending.live_discovery_sample import CATALOG
@@ -120,6 +121,7 @@ def main() -> None:
     parser.add_argument("batch", type=Path)
     parser.add_argument("--reviewed-sha256", required=True)
     parser.add_argument("--photo-dir", type=Path)
+    parser.add_argument("--photo-holds", type=Path)
     args = parser.parse_args()
     withdraw = args.operation == "withdraw"
     try:
@@ -127,12 +129,12 @@ def main() -> None:
         if hashlib.sha256(payload).hexdigest() != args.reviewed_sha256:
             raise ValueError("The batch bytes do not match the reviewed SHA-256.")
         review_day = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()
-        if not withdraw:
-            if args.photo_dir is None:
-                raise ValueError("Publishing requires the reviewed photo cache.")
-            review_batch(payload, photo_directory=args.photo_dir, as_of=review_day, require_theme_ranking=True)
         editions = read_editions(payload)
         if not withdraw:
+            if args.photo_dir is None or args.photo_holds is None:
+                raise ValueError("Publishing requires the reviewed photo cache and current photo holds.")
+            check_photo_holds(editions, read_photo_holds(args.photo_holds.read_bytes()))
+            review_batch(payload, photo_directory=args.photo_dir, as_of=review_day, require_theme_ranking=True)
             for edition in editions:
                 plan_audience_expiry(edition, as_of=review_day)
         expected_target = os.environ["LO_DISCOVERY_PREVIEW_TARGET_SHA256"]

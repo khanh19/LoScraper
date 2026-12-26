@@ -74,6 +74,26 @@ class PlanAudienceTests(unittest.TestCase):
         self.assertEqual(packet.report["plan_holds"], [])
         self.assertEqual(json.loads(packet.candidate)[0]["audience"]["hook"], "Photo booth and creative workshops")
 
+    def test_confirmed_wrong_photo_holds_an_otherwise_eligible_plan(self) -> None:
+        plan = reviewed_plan()
+        first = plan.venues[0]
+        evidence = json.dumps([{
+            "place_id": first.place_id,
+            "photo_sha256": first.photo_sha256,
+            "reason": "Photo depicts a dish without venue provenance.",
+            "source": "https://example.org/original-photo",
+        }]).encode()
+        packet = assemble_packet(
+            inputs=[], plans=json.dumps([asdict(plan)]).encode(), as_of=TODAY,
+            photo_directory=Path("."), photo_hold_payload=evidence,
+        )
+        self.assertIsNone(packet.candidate)
+        self.assertEqual(packet.report["photo_hold_input_sha256"], hashlib.sha256(evidence).hexdigest())
+        self.assertEqual(packet.report["plan_holds"], [{
+            "city": "hanoi", "plan": "photo-walk", "reason": "reviewed_photo_hold",
+            "rejected_photos": json.loads(evidence),
+        }])
+
     def test_positive_all_ages_access_is_required_for_every_stop(self) -> None:
         plan = reviewed_plan()
         review = plan.audience

@@ -5,10 +5,15 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
 
+from trending.live_discovery_photo_holds import (
+    PhotoHolds,
+    read_photo_holds,
+    venue_photo_hold,
+)
 from trending.live_discovery_rank import rank_theme, read_candidates
 from trending.live_discovery_review import edition_record, read_editions, review_batch
 from trending.plan_audience import plan_audience_hold
@@ -37,19 +42,23 @@ def assemble_packet(
     plans: bytes | None,
     as_of: date,
     photo_directory: Path,
+    photo_hold_payload: bytes | None = None,
 ) -> ReviewPacket:
     """Rank all supplied themes, preserve holds and freeze the exact review bytes."""
     ordered = sorted(inputs, key=lambda item: (item.city, item.theme))
     identities = {(item.city, item.theme) for item in ordered}
     if len(identities) != len(ordered):
         raise ValueError("Supply one evidence file for each city and theme.")
-    rankings = [_rank_input(item, as_of=as_of) for item in ordered]
+    photo_holds = read_photo_holds(photo_hold_payload) if photo_hold_payload is not None else {}
+    rankings = [_rank_input(item, as_of=as_of, photo_holds=photo_holds) for item in ordered]
     editions = []
     for ranking in rankings:
         edition = ranking.pop("edition")
         if edition is not None:
             editions.append(edition)
-    plan_rows, plan_holds = _review_plans(plans, as_of=as_of) if plans is not None else ([], [])
+    plan_rows, plan_holds = (
+        _review_plans(plans, as_of=as_of, photo_holds=photo_holds) if plans is not None else ([], [])
+    )
     editions.extend(plan_rows)
 
     week = as_of.isocalendar()
@@ -61,26 +70,45 @@ def assemble_packet(
         "plan_holds": plan_holds,
         "plan_input_sha256": hashlib.sha256(plans).hexdigest() if plans is not None else None,
     }
+    if photo_hold_payload is not None:
+        report["photo_hold_input_sha256"] = hashlib.sha256(photo_hold_payload).hexdigest()
     if not editions:
         return ReviewPacket(None, report)
     return _attach_candidate(editions, report=report, photo_directory=photo_directory, as_of=as_of)
 
 
-def _rank_input(item: ThemeInput, *, as_of: date) -> dict[str, object]:
-    ranked = rank_theme(read_candidates(item.payload), city=item.city, theme=item.theme, as_of=as_of)
+def _rank_input(item: ThemeInput, *, as_of: date, photo_holds: PhotoHolds) -> dict[str, object]:
+    candidates = []
+    rejected = []
+    for candidate in read_candidates(item.payload):
+        hold = venue_photo_hold(candidate.venue, photo_holds)
+        if hold is None:
+            candidates.append(candidate)
+        else:
+            rejected.append(asdict(hold))
+    ranked = rank_theme(candidates, city=item.city, theme=item.theme, as_of=as_of)
+    if rejected:
+        ranked["reviewed_photo_holds"] = rejected
     ranked["input_sha256"] = hashlib.sha256(item.payload).hexdigest()
     return ranked
 
 
 def _review_plans(
-    payload: bytes, *, as_of: date,
-) -> tuple[list[object], list[dict[str, str]]]:
+    payload: bytes, *, as_of: date, photo_holds: PhotoHolds,
+) -> tuple[list[object], list[dict[str, object]]]:
     editions = read_editions(payload)
     if any(edition.kind != "plan" for edition in editions):
         raise ValueError("The Plan input may only contain Plans. Themes must come from ranking evidence.")
     candidates: list[object] = []
-    holds: list[dict[str, str]] = []
+    holds: list[dict[str, object]] = []
     for edition in editions:
+        rejected = [asdict(hold) for venue in edition.venues if (hold := venue_photo_hold(venue, photo_holds))]
+        if rejected:
+            holds.append({
+                "city": edition.city, "plan": edition.key,
+                "reason": "reviewed_photo_hold", "rejected_photos": rejected,
+            })
+            continue
         reason = plan_audience_hold(edition, as_of=as_of)
         if reason:
             holds.append({"city": edition.city, "plan": edition.key, "reason": reason})
@@ -115,6 +143,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--theme", nargs=3, action="append", metavar=("CITY", "THEME", "FILE"), default=[])
     parser.add_argument("--plans", type=Path)
+    parser.add_argument("--photo-holds", type=Path)
     parser.add_argument("--as-of", type=date.fromisoformat, required=True)
     parser.add_argument("--photo-dir", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
@@ -125,6 +154,7 @@ def main() -> None:
             plans=args.plans.read_bytes() if args.plans else None,
             as_of=args.as_of,
             photo_directory=args.photo_dir,
+            photo_hold_payload=args.photo_holds.read_bytes() if args.photo_holds else None,
         )
         args.output_dir.mkdir(mode=0o700)
         if packet.candidate is not None:
