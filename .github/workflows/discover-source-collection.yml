@@ -36,9 +36,25 @@ jobs:
             args+=(--execute)
           fi
           python -m trending.live_discovery_collect "${args[@]}"
+      - name: Capture original text from approved publishers
+        if: vars.DISCOVER_SOURCE_COLLECTION_ENABLED == 'true' && vars.DISCOVER_SOURCE_ALLOWED_HOSTS != ''
+        env:
+          APPROVED_HOSTS: ${{ vars.DISCOVER_SOURCE_ALLOWED_HOSTS }}
+        run: |
+          args=()
+          while IFS= read -r host; do
+            if [[ -n "$host" ]]; then
+              args+=(--allow-host "$host")
+            fi
+          done <<< "$APPROVED_HOSTS"
+          python -m trending.live_discovery_fetch discover-source-leads.jsonl \
+            --output-dir discover-original-sources --execute "${args[@]}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: discover-source-leads
-          path: discover-source-leads.jsonl
+          path: |
+            discover-source-leads.jsonl
+            discover-original-sources/manifest.jsonl
+            discover-original-sources/source-*.json
           retention-days: 14

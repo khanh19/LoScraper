@@ -54,7 +54,7 @@ def public_url(url: str) -> str:
 
 
 class PublicClient:
-    def __init__(self, browser=False, delay=1.0):
+    def __init__(self, browser: bool = False, delay: float = 1.0) -> None:
         self.session = requests.Session()
         self.session.headers.update({"User-Agent": "LoDiscoveryBot/1.0 (+https://www.lodiscover.com/)", "Accept-Language": "vi,en;q=0.7"})
         self.browser_enabled = browser
@@ -257,7 +257,7 @@ class PublicClient:
         finally:
             page.close()
 
-    def close(self):
+    def close(self) -> None:
         self.session.close()
         try:
             if self._browser:

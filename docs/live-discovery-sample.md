@@ -287,3 +287,28 @@ OpenAI search. It uses at most one query per city, honors the shared rollout
 budget, and keeps its plan even if a request fails. Use `--limit 1` for a
 small rehearsal. Plan-only and already completed SerpApi queries are
 ineligible for fallback.
+
+## Original publisher evidence
+
+Set `DISCOVER_SOURCE_ALLOWED_HOSTS` to reviewed hostnames, one per line, to
+attach fetched publisher text and its SHA-256 receipt to the weekly
+collection artifact. Only explicit hosts can be fetched or followed on a
+redirect. Use hosts already cleared for public collection. The fetch step
+receives neither the SerpApi key nor database credentials.
+
+To rehearse an existing SerpApi or OpenAI lead receipt locally:
+
+```sh
+python -m trending.live_discovery_fetch leads.jsonl \
+  --output-dir /private/path/source-evidence
+python -m trending.live_discovery_fetch leads.jsonl \
+  --output-dir /private/path/source-evidence \
+  --allow-host publisher.example.com --execute
+```
+
+The first command previews candidate hostnames. The second saves original
+article text alongside link-level outcomes, including denied access and
+pages with no article body. Each successful capture has a separate input
+file suitable for `trending.live_discovery_extract`. A publisher date is
+saved when the page exposes one. A transport error or missing publication
+date supplies no evidence of a current venue, Plan, or image license.
