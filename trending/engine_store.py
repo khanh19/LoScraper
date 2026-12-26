@@ -8,6 +8,7 @@ import hashlib
 import json
 from datetime import timedelta
 
+from psycopg.rows import DictRow
 from psycopg.types.json import Jsonb
 from .providers import ProviderDisabled
 
@@ -23,7 +24,7 @@ CAPS = {'openai': 30_000_000, 'apify': 3_000_000, 'youtube': 0, 'brightdata': 0}
 UNIT_CAPS = {'apify': 132, 'youtube': 1200, 'brightdata': 150, 'openai': 500}
 
 
-def digest(value):
+def digest(value: object) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
 
 
@@ -32,10 +33,10 @@ class EngineStore:
         self.store, self.db = store, store.db
         self.campaign = LIVE_DISCOVERY_CAMPAIGN if live_discovery else CAMPAIGN
 
-    def key(self, provider, operation, inputs):
+    def key(self, provider: str, operation: str, inputs: object) -> str:
         return digest([self.campaign, provider, operation, inputs])
 
-    def get(self, key):
+    def get(self, key: str) -> DictRow | None:
         return self.db.execute('SELECT * FROM discovery_engine_requests WHERE id=%s', (key,)).fetchone()
 
     def reserve(self, provider, operation, inputs, micros, units=1, remaining=None, verified_at=None):

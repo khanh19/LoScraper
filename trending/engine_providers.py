@@ -3,12 +3,13 @@ import json
 import math
 import os
 import re
+from collections.abc import Callable
 from datetime import timedelta
 from urllib.parse import urlsplit, parse_qs
 
 import requests
 
-from .engine_store import digest
+from .engine_store import EngineStore, digest
 from .model import canonical, parse_time
 from .providers import ProviderDisabled, api_json, post_platform
 
@@ -65,10 +66,10 @@ def output_text(result):
 
 
 class OpenAI:
-    def __init__(self, ledger, request=provider_request):
+    def __init__(self, ledger: EngineStore, request: Callable[..., dict[str, object]] = provider_request) -> None:
         self.ledger,self.request=ledger,request
 
-    def call(self, operation, payload, image_count=0):
+    def call(self, operation: str, payload: dict[str, object], image_count: int = 0) -> object:
         key=os.environ.get('OPENAI_API_KEY')
         model=payload['model']
         if model not in RATES:raise ProviderDisabled('unpriced_model')

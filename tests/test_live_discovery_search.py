@@ -13,27 +13,43 @@ class LiveDiscoverySearchTests(unittest.TestCase):
         response = {
             "status": "completed",
             "output": [
-                {"type": "web_search_call", "action": {"sources": [{"url": "https://consulted.example/post"}]}},
-                {"type": "message", "content": [
-                    {"type": "output_text", "text": "Check the published hours.", "annotations": [
-                        {"type": "url_citation", "url": "https://venue.example/visit"},
-                        {"type": "url_citation", "url": "https://venue.example/visit"},
-                        {"type": "url_citation", "url": "https://localhost/private"},
-                        {"type": "url_citation", "url": "http://insecure.example/visit"},
-                    ]},
-                ]},
+                {
+                    "type": "web_search_call",
+                    "action": {"sources": [{"url": "https://consulted.example/post"}]},
+                },
+                {
+                    "type": "message",
+                    "content": [
+                        {
+                            "type": "output_text",
+                            "text": "Check the published hours.",
+                            "annotations": [
+                                {"type": "url_citation", "url": "https://venue.example/visit"},
+                                {"type": "url_citation", "url": "https://venue.example/visit"},
+                                {"type": "url_citation", "url": "https://localhost/private"},
+                                {"type": "url_citation", "url": "http://insecure.example/visit"},
+                            ],
+                        },
+                    ],
+                },
             ],
         }
         usage = {"total_tokens": 148}
         ledger = Mock()
-        ledger.get.return_value = {"usage": usage, "reserved_usd_micros": 25_000, "actual_usd_micros": 9_000}
+        ledger.get.return_value = {
+            "usage": usage,
+            "reserved_usd_micros": 25_000,
+            "actual_usd_micros": 9_000,
+        }
         request = EvidenceSearch("hanoi", "plans", "Find current museum hours.")
         with patch("trending.live_discovery_search.OpenAI") as provider:
             provider.return_value.call.return_value = response
             receipt = search(request, ledger=ledger, as_of="2026-12-26")
 
         provider.assert_called_once_with(ledger)
-        provider.return_value.call.assert_called_once_with("web_search", request.payload(as_of="2026-12-26"))
+        provider.return_value.call.assert_called_once_with(
+            "web_search", request.payload(as_of="2026-12-26")
+        )
         ledger.get.assert_called_once_with(ledger.key.return_value)
         self.assertEqual(receipt["sources"], ["https://venue.example/visit"])
         self.assertEqual(receipt["status"], "unverified_leads")
@@ -44,7 +60,9 @@ class LiveDiscoverySearchTests(unittest.TestCase):
         response = {"status": "incomplete", "incomplete_details": {"reason": "max_output_tokens"}}
         ledger = Mock()
         ledger.get.return_value = {
-            "usage": {"total_tokens": 1_300}, "reserved_usd_micros": 25_000, "actual_usd_micros": 10_000,
+            "usage": {"total_tokens": 1_300},
+            "reserved_usd_micros": 25_000,
+            "actual_usd_micros": 10_000,
         }
         request = EvidenceSearch("danang", "plans", "Find daytime creative venues.")
         with patch("trending.live_discovery_search.OpenAI") as provider:

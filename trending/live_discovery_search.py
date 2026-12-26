@@ -70,13 +70,17 @@ def output_parts(response: dict[str, object]) -> list[dict[str, object]]:
     output = response.get("output")
     if not isinstance(output, list):
         return []
-    parts = []
+    parts: list[dict[str, object]] = []
     for item in output:
         if not isinstance(item, dict) or item.get("type") != "message":
             continue
         content = item.get("content")
         if isinstance(content, list):
-            parts.extend(part for part in content if isinstance(part, dict) and part.get("type") == "output_text")
+            parts.extend(
+                part
+                for part in content
+                if isinstance(part, dict) and part.get("type") == "output_text"
+            )
     return parts
 
 
@@ -90,9 +94,13 @@ def search(request: EvidenceSearch, *, ledger: EngineStore, as_of: str) -> dict[
     if entry is None:
         raise ValueError("The accounting entry for this request is missing.")
     provider_status = response.get("status")
-    notes = "\n".join(text for part in output_parts(response) if isinstance(text := part.get("text"), str))
+    notes = "\n".join(
+        text for part in output_parts(response) if isinstance(text := part.get("text"), str)
+    )
     return {
-        "status": "unverified_leads" if provider_status == "completed" else "provider_response_incomplete",
+        "status": "unverified_leads"
+        if provider_status == "completed"
+        else "provider_response_incomplete",
         "city": request.city,
         "section": request.section,
         "as_of": as_of,
@@ -136,7 +144,9 @@ def write_receipt(path: Path, *, request: EvidenceSearch) -> None:
         with path.open("x", encoding="utf-8") as output:
             try:
                 ledger = EngineStore(store, live_discovery=True)
-                receipt = search(request, ledger=ledger, as_of=datetime.now(VIETNAM).date().isoformat())
+                receipt = search(
+                    request, ledger=ledger, as_of=datetime.now(VIETNAM).date().isoformat()
+                )
             except (psycopg.Error, ProviderDisabled, ValueError):
                 output.write('{"status":"held_check_accounting_before_retry"}\n')
                 raise
