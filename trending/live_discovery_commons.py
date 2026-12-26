@@ -8,6 +8,7 @@ import json
 from dataclasses import asdict, dataclass
 from io import BytesIO
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from urllib.parse import urljoin, urlsplit
 
 import requests
@@ -113,6 +114,23 @@ def fetch_photo(url: str) -> bytes:
     return bytes(photo)
 
 
+def cache_photo(destination: Path, photo: bytes) -> None:
+    """Make complete digest-keyed bytes visible to parallel workers at once."""
+    destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with NamedTemporaryFile(dir=destination.parent, delete=False) as output:
+        temporary = Path(output.name)
+        try:
+            output.write(photo)
+            output.close()
+            try:
+                destination.hardlink_to(temporary)
+            except FileExistsError:
+                if destination.read_bytes() != photo:
+                    raise ValueError("Cached bytes differ from the downloaded image.")
+        finally:
+            temporary.unlink()
+
+
 def save_review(file: CommonsFile, *, cache: Path, receipt: Path) -> None:
     """Confirm that bytes decode and save them for exact-venue visual review."""
     photo = fetch_photo(file.photo_url)
@@ -120,13 +138,7 @@ def save_review(file: CommonsFile, *, cache: Path, receipt: Path) -> None:
         image.load()
         dimensions = image.size
     digest = hashlib.sha256(photo).hexdigest()
-    existing = cache / digest
-    if existing.exists():
-        if existing.read_bytes() != photo:
-            raise ValueError("Cached bytes differ from the downloaded image.")
-    else:
-        with existing.open("xb") as output:
-            output.write(photo)
+    cache_photo(cache / digest, photo)
     evidence = {
         **asdict(file),
         "photo_sha256": digest,

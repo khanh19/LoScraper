@@ -1,10 +1,18 @@
 """Verify explicit photo permissions and safe file provenance."""
 
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 from bs4 import BeautifulSoup
 
-from trending.live_discovery_commons import license_url, read_file, reviewed_thumbnail
+from trending.live_discovery_commons import (
+    cache_photo,
+    license_url,
+    read_file,
+    reviewed_thumbnail,
+)
 
 SOURCE = "https://commons.wikimedia.org/wiki/File:Reviewed.jpg"
 
@@ -54,3 +62,20 @@ class LiveDiscoveryCommonsTests(TestCase):
             reviewed_thumbnail(
                 "https://example.org/wikipedia/commons/3/31/Reviewed.jpg"
             )
+
+    def test_parallel_photo_cache_creates_directory_and_keeps_complete_bytes(
+        self,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            destination = Path(directory) / "new-cache" / "digest"
+            photo = b"decoded image bytes" * 4096
+            with ThreadPoolExecutor(max_workers=2) as workers:
+                first = workers.submit(cache_photo, destination, photo)
+                second = workers.submit(cache_photo, destination, photo)
+                first.result()
+                second.result()
+            self.assertEqual(destination.read_bytes(), photo)
+            self.assertEqual(list(destination.parent.iterdir()), [destination])
+            with self.assertRaisesRegex(ValueError, "Cached bytes differ"):
+                cache_photo(destination, b"different bytes")
+            self.assertEqual(destination.read_bytes(), photo)

@@ -434,8 +434,8 @@ connecting to staging. Withdrawal continues to use the original batch.
 
 For an already identified original Commons file, the photo command
 captures the file description, creator, and explicit commercial reuse
-license. It validates decoded bytes and writes them to the existing
-digest-keyed photo cache.
+license. It validates decoded bytes and writes them to a digest-keyed photo cache. The command creates the cache if
+needed and makes complete files visible to parallel workers.
 
 ```sh
 python -m trending.live_discovery_commons 'https://commons.wikimedia.org/wiki/File:Example.jpg' \
