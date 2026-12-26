@@ -44,6 +44,7 @@ class PlanAudienceTests(unittest.TestCase):
             inputs=[], plans=json.dumps([asdict(legacy)]).encode(), as_of=TODAY, photo_directory=Path("."),
         )
         self.assertIsNone(packet.candidate)
+        self.assertEqual(packet.report["plan_evidence_dates"], [])
         self.assertEqual(packet.report["plan_holds"], [
             {"city": "hanoi", "plan": "photo-walk", "reason": "gen_z_editorial_review_required"},
         ])
@@ -72,6 +73,9 @@ class PlanAudienceTests(unittest.TestCase):
             )
         assert packet.candidate is not None
         self.assertEqual(packet.report["plan_holds"], [])
+        self.assertEqual(packet.report["plan_evidence_dates"], [
+            {"city": "hanoi", "plan": "photo-walk", "valid_through": "2027-01-25"},
+        ])
         self.assertEqual(json.loads(packet.candidate)[0]["audience"]["hook"], "Photo booth and creative workshops")
 
     def test_confirmed_wrong_photo_holds_an_otherwise_eligible_plan(self) -> None:

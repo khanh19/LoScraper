@@ -155,6 +155,9 @@ the preview does not lose the text and categories shown in the app.
 
 ## Assemble the weekly review packet
 
+The weekly review report lists included Plans by the last date their audience evidence
+qualifies, earliest first, so reviewers can prioritize the next evidence refresh.
+
 Run this after candidate evidence has been reviewed and photos are in the local cache.
 
 ```sh

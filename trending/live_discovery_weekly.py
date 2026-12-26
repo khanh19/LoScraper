@@ -23,7 +23,7 @@ from trending.live_discovery_review import (
     read_editions,
     review_batch,
 )
-from trending.plan_audience import plan_audience_hold
+from trending.plan_audience import plan_audience_expiry, plan_audience_hold
 
 
 @dataclass(frozen=True)
@@ -68,9 +68,9 @@ def assemble_packet(
         edition = ranking.pop("edition")
         if edition is not None:
             editions.append(edition)
-    plan_rows, plan_holds = (
+    plan_rows, plan_holds, plan_evidence_dates = (
         _review_plans(plans, as_of=as_of, photo_holds=photo_holds, photo_directory=photo_directory)
-        if plans is not None else ([], [])
+        if plans is not None else ([], [], [])
     )
     editions.extend(plan_rows)
 
@@ -81,6 +81,7 @@ def assemble_packet(
         "status": "no_candidate_editions",
         "theme_rankings": rankings,
         "plan_holds": plan_holds,
+        "plan_evidence_dates": plan_evidence_dates,
         "plan_input_sha256": hashlib.sha256(plans).hexdigest() if plans is not None else None,
     }
     if photo_hold_payload is not None:
@@ -128,12 +129,13 @@ def _cached_photo_hold(venue: VenueEvidence, *, directory: Path) -> dict[str, st
 
 def _review_plans(
     payload: bytes, *, as_of: date, photo_holds: PhotoHolds, photo_directory: Path,
-) -> tuple[list[object], list[dict[str, object]]]:
+) -> tuple[list[object], list[dict[str, object]], list[dict[str, str]]]:
     editions = read_editions(payload)
     if any(edition.kind != "plan" for edition in editions):
         raise ValueError("The Plan input may only contain Plans. Themes must come from ranking evidence.")
     candidates: list[object] = []
     holds: list[dict[str, object]] = []
+    evidence_dates: list[dict[str, str]] = []
     for edition in editions:
         rejected = [asdict(hold) for venue in edition.venues if (hold := venue_photo_hold(venue, photo_holds))]
         if rejected:
@@ -147,8 +149,8 @@ def _review_plans(
             holds.append({"city": edition.city, "plan": edition.key, "reason": reason})
             continue
         cache_holds = [
-            hold for venue in edition.venues
-            if (hold := _cached_photo_hold(venue, directory=photo_directory)) is not None
+            cache_hold for venue in edition.venues
+            if (cache_hold := _cached_photo_hold(venue, directory=photo_directory)) is not None
         ]
         if cache_holds:
             holds.append({
@@ -156,8 +158,14 @@ def _review_plans(
                 "reason": "photo_cache_hold", "rejected_photos": cache_holds,
             })
             continue
+        expiry = plan_audience_expiry(edition, as_of=as_of)
+        assert expiry is not None
+        evidence_dates.append({
+            "city": edition.city, "plan": edition.key, "valid_through": expiry.isoformat(),
+        })
         candidates.append(edition_record(edition))
-    return candidates, holds
+    evidence_dates.sort(key=lambda row: (row["valid_through"], row["city"], row["plan"]))
+    return candidates, holds, evidence_dates
 
 
 def _attach_candidate(
