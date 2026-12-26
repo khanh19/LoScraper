@@ -1,0 +1,213 @@
+"""Assemble an immutable Discover review packet from evidence and draft Plans."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from dataclasses import asdict, dataclass
+from datetime import date
+from pathlib import Path
+
+from trending.live_discovery_photo_holds import (
+    PhotoHolds,
+    read_photo_holds,
+    venue_photo_hold,
+)
+from trending.live_discovery_rank import rank_theme, read_candidates
+from trending.live_discovery_review import (
+    ReviewedPhotoError,
+    VenueEvidence,
+    check_cached_photo,
+    edition_record,
+    read_editions,
+    review_batch,
+)
+from trending.plan_audience import plan_audience_hold
+
+
+@dataclass(frozen=True)
+class ThemeInput:
+    """Identify the exact reviewed candidate bytes for one city and theme."""
+
+    city: str
+    theme: str
+    payload: bytes
+
+
+@dataclass(frozen=True)
+class ReviewPacket:
+    """Keep approval bytes separate from ranking results and holds."""
+
+    candidate: bytes | None
+    report: dict[str, object]
+
+
+def assemble_packet(
+    *,
+    inputs: list[ThemeInput],
+    plans: bytes | None,
+    as_of: date,
+    photo_directory: Path,
+    photo_hold_payload: bytes | None = None,
+) -> ReviewPacket:
+    """Rank all supplied themes, preserve holds and freeze the exact review bytes."""
+    if not photo_directory.is_dir():
+        raise ValueError("The reviewed photo cache directory is missing.")
+    ordered = sorted(inputs, key=lambda item: (item.city, item.theme))
+    identities = {(item.city, item.theme) for item in ordered}
+    if len(identities) != len(ordered):
+        raise ValueError("Supply one evidence file for each city and theme.")
+    photo_holds = read_photo_holds(photo_hold_payload) if photo_hold_payload is not None else {}
+    rankings = [
+        _rank_input(item, as_of=as_of, photo_holds=photo_holds, photo_directory=photo_directory)
+        for item in ordered
+    ]
+    editions = []
+    for ranking in rankings:
+        edition = ranking.pop("edition")
+        if edition is not None:
+            editions.append(edition)
+    plan_rows, plan_holds = (
+        _review_plans(plans, as_of=as_of, photo_holds=photo_holds, photo_directory=photo_directory)
+        if plans is not None else ([], [])
+    )
+    editions.extend(plan_rows)
+
+    week = as_of.isocalendar()
+    report: dict[str, object] = {
+        "as_of": as_of.isoformat(),
+        "week": f"{week.year}-W{week.week:02d}",
+        "status": "no_candidate_editions",
+        "theme_rankings": rankings,
+        "plan_holds": plan_holds,
+        "plan_input_sha256": hashlib.sha256(plans).hexdigest() if plans is not None else None,
+    }
+    if photo_hold_payload is not None:
+        report["photo_hold_input_sha256"] = hashlib.sha256(photo_hold_payload).hexdigest()
+    if not editions:
+        return ReviewPacket(None, report)
+    return _attach_candidate(editions, report=report, photo_directory=photo_directory, as_of=as_of)
+
+
+def _rank_input(
+    item: ThemeInput, *, as_of: date, photo_holds: PhotoHolds, photo_directory: Path,
+) -> dict[str, object]:
+    candidates = []
+    rejected = []
+    cache_holds = []
+    for candidate in read_candidates(item.payload):
+        hold = venue_photo_hold(candidate.venue, photo_holds)
+        if hold is not None:
+            rejected.append(asdict(hold))
+            continue
+        cache_hold = _cached_photo_hold(candidate.venue, directory=photo_directory)
+        if cache_hold is not None:
+            cache_holds.append(cache_hold)
+            continue
+        candidates.append(candidate)
+    ranked = rank_theme(candidates, city=item.city, theme=item.theme, as_of=as_of)
+    if rejected:
+        ranked["reviewed_photo_holds"] = rejected
+    if cache_holds:
+        ranked["photo_cache_holds"] = cache_holds
+    rank_hold_count = ranked["held_count"]
+    assert isinstance(rank_hold_count, int)
+    ranked["held_count"] = rank_hold_count + len(rejected) + len(cache_holds)
+    ranked["input_sha256"] = hashlib.sha256(item.payload).hexdigest()
+    return ranked
+
+
+def _cached_photo_hold(venue: VenueEvidence, *, directory: Path) -> dict[str, str] | None:
+    try:
+        check_cached_photo(venue, directory)
+    except ReviewedPhotoError as error:
+        return {"place_id": venue.place_id, "photo_sha256": venue.photo_sha256, "reason": str(error)}
+    return None
+
+
+def _review_plans(
+    payload: bytes, *, as_of: date, photo_holds: PhotoHolds, photo_directory: Path,
+) -> tuple[list[object], list[dict[str, object]]]:
+    editions = read_editions(payload)
+    if any(edition.kind != "plan" for edition in editions):
+        raise ValueError("The Plan input may only contain Plans. Themes must come from ranking evidence.")
+    candidates: list[object] = []
+    holds: list[dict[str, object]] = []
+    for edition in editions:
+        rejected = [asdict(hold) for venue in edition.venues if (hold := venue_photo_hold(venue, photo_holds))]
+        if rejected:
+            holds.append({
+                "city": edition.city, "plan": edition.key,
+                "reason": "reviewed_photo_hold", "rejected_photos": rejected,
+            })
+            continue
+        reason = plan_audience_hold(edition, as_of=as_of)
+        if reason:
+            holds.append({"city": edition.city, "plan": edition.key, "reason": reason})
+            continue
+        cache_holds = [
+            hold for venue in edition.venues
+            if (hold := _cached_photo_hold(venue, directory=photo_directory)) is not None
+        ]
+        if cache_holds:
+            holds.append({
+                "city": edition.city, "plan": edition.key,
+                "reason": "photo_cache_hold", "rejected_photos": cache_holds,
+            })
+            continue
+        candidates.append(edition_record(edition))
+    return candidates, holds
+
+
+def _attach_candidate(
+    editions: list[object],
+    *,
+    report: dict[str, object],
+    photo_directory: Path,
+    as_of: date,
+) -> ReviewPacket:
+    candidate = (json.dumps(editions, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode("utf-8")
+    preflight = review_batch(candidate, photo_directory=photo_directory, as_of=as_of, require_theme_ranking=True)
+    missing = preflight["missing_theme_categories_by_city"]
+    if not isinstance(missing, dict):
+        raise TypeError("Expected theme coverage from batch preflight.")
+    report["preflight"] = preflight
+    report["status"] = (
+        "ready_for_human_review"
+        if preflight["plan_launch_target_met"] and not any(missing.values())
+        else "coverage_incomplete"
+    )
+    return ReviewPacket(candidate, report)
+
+
+def main() -> None:
+    """Write a private weekly candidate and review report without contacting the database."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--theme", nargs=3, action="append", metavar=("CITY", "THEME", "FILE"), default=[])
+    parser.add_argument("--plans", type=Path)
+    parser.add_argument("--photo-holds", type=Path)
+    parser.add_argument("--as-of", type=date.fromisoformat, required=True)
+    parser.add_argument("--photo-dir", type=Path, required=True)
+    parser.add_argument("--output-dir", type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        packet = assemble_packet(
+            inputs=[ThemeInput(city, theme, Path(path).read_bytes()) for city, theme, path in args.theme],
+            plans=args.plans.read_bytes() if args.plans else None,
+            as_of=args.as_of,
+            photo_directory=args.photo_dir,
+            photo_hold_payload=args.photo_holds.read_bytes() if args.photo_holds else None,
+        )
+        args.output_dir.mkdir(mode=0o700)
+        if packet.candidate is not None:
+            (args.output_dir / "candidate.json").write_bytes(packet.candidate)
+        (args.output_dir / "review.json").write_text(
+            json.dumps(packet.report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
+        )
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        parser.error(str(error))
+
+
+if __name__ == "__main__":
+    main()

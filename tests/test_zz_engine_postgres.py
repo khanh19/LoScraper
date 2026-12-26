@@ -91,3 +91,33 @@ class EnginePersistence(unittest.TestCase):
             report=self.engine.health()
         self.assertEqual(before,self.engine.get(row['id']))
         self.assertFalse(report['routine_social_publication'])
+
+    def test_live_discovery_caps_openai_and_combined_providers(self) -> None:
+        rollout = EngineStore(self.store, live_discovery=True)
+        row, created = rollout.reserve("openai", "venue_leads", {"source": "one"}, 100_000_000)
+        self.assertTrue(created)
+        rollout.update(row["id"], "unknown")
+        with self.assertRaisesRegex(ProviderDisabled, "budget_exhausted"):
+            rollout.reserve("openai", "venue_leads", {"source": "two"}, 1)
+        rollout.reserve("apify", "venue_search", {"query": "one"}, 100_000_000)
+        with self.assertRaisesRegex(ProviderDisabled, "budget_exhausted"):
+            rollout.reserve("apify", "venue_search", {"query": "two"}, 1)
+        self.assertEqual(rollout.rollout_reserved(), 200_000_000)
+
+    def test_live_discovery_concurrent_providers_share_one_cap(self) -> None:
+        def attempt(index: int) -> bool:
+            store = Store(URL)
+            try:
+                provider = "openai" if index == 0 else "apify"
+                EngineStore(store, live_discovery=True).reserve(
+                    provider, "test_reservation", {"index": index}, 75_000_000,
+                )
+                return True
+            except ProviderDisabled:
+                return False
+            finally:
+                store.close()
+
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            self.assertEqual(sum(pool.map(attempt, range(3))), 2)
+        self.assertEqual(EngineStore(self.store, live_discovery=True).rollout_reserved(), 150_000_000)

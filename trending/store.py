@@ -131,7 +131,7 @@ def validate_expected_target(expected: str | None) -> None:
         raise DatabaseTargetError('invalid_database_target')
 
 
-def database_target(db: psycopg.Connection[DictRow], expected: str | None = None) -> str:
+def database_target(db: psycopg.Connection, expected: str | None = None) -> str:
     """Identify the connected endpoint and login without exposing connection values."""
     info = db.info
     identity = ['lo-discovery-target-v1', info.host.lower().rstrip('.'), info.port, info.dbname, info.user]

@@ -19,8 +19,10 @@ from .store import Store
 from .resilience import ProviderCircuit, deterministic_evidence, safe_reason
 
 
-def local_store(url):
-    p=urlsplit(url or '')
+def local_store(url: str | None) -> Store:
+    if not url:
+        raise ValueError('isolated_local_database_required')
+    p=urlsplit(url)
     if p.hostname not in {'127.0.0.1','localhost','::1'} or not p.path.startswith('/lo_'):
         raise ValueError('isolated_local_database_required')
     return Store(url)

@@ -1,0 +1,436 @@
+# Live discovery provider sample
+
+The theme catalog records the bilingual titles from the linked source document.
+Shared themes are candidates for all three supported cities. City-specific
+themes stay in their original city. Category assignments for mixed city themes
+are a starting point for editorial review. The document does not provide
+standalone themed sections for bakeries, parks, museums, or shopping.
+
+Run the bounded sample from a clean checkout using a verified free SerpApi key.
+
+```sh
+python -m trending.live_discovery_sample --output /private/path/serp-sample.jsonl
+```
+
+The collector checks the account before making up to 12 included searches.
+It leaves 15 searches for targeted gaps by default (`--reserve` overrides this).
+It records each submission, deferral, or provider failure in a new output file.
+The allowance is an account snapshot. Coordinate runs that share the same key.
+On interruption, review submitted receipts before running additional searches.
+Treat search results as leads until source, branch, freshness, and photo rights
+have been verified. This command does not write to Supabase or use OpenAI.
+
+For deferred queries, start with existing search receipts, then check venue and
+organizer sites, local publishers, and public social links. The multimodal
+engine can also search YouTube or use Apify for targeted TikTok discovery.
+Bright Data can fetch known social post URLs when its free allowance is
+verified. OpenAI extraction is separately metered and use is optional.
+See [provider fallbacks](provider-fallbacks.md) for the engine's limits and
+failure behavior. The sample itself only calls SerpApi.
+
+For a specific gap, the following command uses OpenAI web search through the
+same rollout ledger as extraction. Configure `OPENAI_DATABASE_URL` for the
+existing writable local ledger and load `OPENAI_API_KEY` in the shell.
+
+```sh
+python -m trending.live_discovery_search hanoi plans \
+  "Find current student admission for the Vietnamese Women's Museum" \
+  --output /private/path/museum-search.json --execute
+```
+
+Omit `--execute` to validate the inputs without a request. The receipt includes
+cited URLs, model notes, usage, and the reserved and estimated actual cost.
+Reopen the cited pages and verify accepted evidence before using it in an edition.
+
+The first run completed four searches per city with 103 distinct links across
+websites, TikTok, Instagram, and Facebook. No paid usage was authorized by this
+command. The sample does not establish venue or itinerary readiness.
+
+The separate proposed theme catalog adds three Vietnam-focused themes each for
+bakeries, parks, museums, and shopping. These are search and editorial labels.
+Adding a label does not make a theme eligible for the feed. Each city still
+needs ten verified venues and cleared photographs to publish the theme.
+
+## Weekly edition preflight
+
+Use `python -m trending.live_discovery_review /private/path/batch.json` on
+a candidate file before sending it for approval. The input is an array of
+ordered edition records with `kind` (theme or plan), `key`, `city`, and
+`venues`. A Plan also includes its `route_source`. Each venue identifies
+its `place_id` and `city`, and supplies `branch_source`, `operating_source`,
+`photo_source`, `photo_license`, `photo_url`, and `photo_sha256` from
+the image verification receipt.
+
+The command reports structural failures, missing categories and Plan counts,
+and the SHA-256 of the exact candidate file. For the approval packet, add
+`--photo-dir /private/path/reviewed-photos`. Store each downloaded JPEG, PNG,
+or WebP as its lowercase SHA-256 filename without an extension. The check
+rejects missing files, different bytes, and files that fail to decode. Keep
+these files in the private evidence cache outside Git.
+
+A successful preflight still requires a human check of the exact branch and
+photo rights and a separate decision to publish that exact file. The command
+does not contact providers or databases.
+
+## Evidence extraction and rollout accounting
+
+Run `python -m trending.live_discovery_extract source.json output.json` to
+validate a source document without a provider call. The input contains the
+original HTTPS URL, city hint, verified fetch date and provider-fetched text.
+
+Live extraction requires `--execute`, the existing OpenAI integration and
+`OPENAI_DATABASE_URL` pointed at the single canonical local accounting
+database with the engine schema. Use the same durable database for every
+rollout worker. Do not create a new database to reset this campaign's usage.
+The rollout uses a $200 joint reservation ceiling and a $100 OpenAI subcap.
+The existing account lifetime and request allowances still apply. Unresolved
+requests retain their reservations.
+
+The extractor does not use model search. It keeps only leads whose quoted
+text is present in the supplied source. Its output is still candidate evidence
+and must be checked for exact branch, city, freshness and photo rights.
+Included SerpApi searches continue to use the free allowance guard. Paid
+SerpApi and Bright Data calls are not enabled by this command.
+
+## Deterministic ranking
+
+For themes with a price ceiling, attach `menu_price` to each candidate. Record
+the exact branch's `dish`, integer `amount_vnd`, public HTTPS `source`, and
+Vietnam calendar date `checked_on`. The price must be below the theme's ceiling
+and verified within 30 days. A venue's price band or an undated price lead does
+not count as a named, verified dish.
+The compiler includes these prices under `menu_prices`, keyed by exact venue
+ID, in the reviewed batch bytes. Preview publication revalidates price age
+and the ceiling on the current Vietnam calendar date.
+
+Run `python -m trending.live_discovery_rank candidates.json --city hanoi
+--theme restaurants-1 --as-of YYYY-MM-DD` for a reviewed city and theme.
+Each input row supplies the same venue evidence as batch preflight, a review
+date, a theme evidence link, an independence classification, and mentions
+with source URL, reviewed independent publisher ID, and original publication
+date. Keep venue-owned posts as operating evidence rather than independent
+mentions. Confirm identities that cross-post across platforms before assigning
+publisher IDs.
+
+The initial policy uses a 30-day venue review window and 90-day mention window.
+Within independent venues and chains, it ranks by the number of distinct
+publishers in the last 30 days, all qualifying independent publishers, latest
+mention, and stable place ID. Exact duplicate tracking links and multiple
+mentions by one publisher cannot increase corroboration. A theme with fewer
+than ten eligible venues has no candidate edition to publish. This step uses
+reviewed input and does not grant publication approval.
+
+Use `python -m trending.live_discovery_rehearse batch.json --sha256 HASH`
+against `LO_REHEARSAL_DATABASE_URL` on a disposable loopback database named
+`lo_setup_check_*`. Load the backend migrations and stage verified venue
+evidence first. A Plan needs its reviewed title and route source. The
+rehearsal confirms that the backend editorial views return the exact branch
+order, then always rolls back. It cannot write to hosted staging or production.
+
+Plans also supply one ordered `timings` record per stop. Each record has a
+local `arrival` (HH:MM), `visit_minutes`, and `travel_minutes` from the
+previous stop. A sourced travel estimate is required after the first stop.
+Use `day_offset: 1` for post-midnight stops. Preflight rejects timetables
+that overlap a previous visit or its travel time. The database rehearsal
+rejects missing or placeholder coordinates and checks that the branch order
+is visible. Source reviewers still confirm operating hours, access and the
+chosen transportation mode before approval.
+
+A Plan edition can carry its reviewed `subtitle` and `area`. Each timetable
+entry can carry the stop's `activity_type` and `note`. The rehearsal writes
+these fields and checks the stop metadata in order before rolling back, so
+the preview does not lose the text and categories shown in the app.
+
+## Assemble the weekly review packet
+
+Run this after candidate evidence has been reviewed and photos are in the local cache.
+
+```sh
+python -m trending.live_discovery_weekly \
+  --as-of 2026-12-26 \
+  --theme hanoi restaurants-1 /private/path/hanoi-restaurant-evidence.json \
+  --plans /private/path/plan-drafts.json \
+  --photo-dir /private/path/reviewed-photos \
+  --output-dir /private/path/2026-W52-review
+```
+
+Repeat `--theme CITY THEME FILE` for each city and theme, using the ranking
+input format. The command writes an input digest and the outcome for every
+theme, including themes still held. Only ranked lists with ten valid venues
+enter `candidate.json`. Optional Plan drafts enter the same file and still
+require branch, timetable, and access review. The output folder must be new.
+
+Use the candidate digest from `review.json` for rehearsal. The report only
+labels a file ready for human review when photos decode and the candidate
+covers all seven categories and at least six Plans in each city. This step
+never grants approval or writes to Supabase.
+
+## Hosted staging preview
+
+After the operator approves the exact candidate digest for staging, use the
+dedicated `lo_discovery_preview_writer` login in Lo_DB_DEV. Configure its
+verified TLS connection as `LO_DISCOVERY_PREVIEW_DATABASE_URL` and the
+independently checked connection fingerprint as
+`LO_DISCOVERY_PREVIEW_TARGET_SHA256`. Keep both outside Git. The editor needs
+read access to the city, venue, photo evidence, and editorial views, plus
+scoped inserts for the preview list, entries and editorial row, and permission
+to deactivate its own list. Give the login direct grants without membership
+in other roles. It needs no access to notification tables,
+production, or provider credentials. The venue evidence and theme catalog must
+already exist in staging with the reviewed values.
+
+Before publishing, run the same batch through the read-only inspection.
+It checks the target identity, city and theme catalog entries, exact venue
+photos, Plan coordinates, and conflicting active previews. It also reports
+missing column grants for publishing or withdrawal. It exits with status 2
+when holds remain. Dry-run inspection checks grants. A transaction is still
+required to verify row-level policies, constraints, publication, and withdrawal.
+
+```sh
+python -m trending.live_discovery_preview inspect candidate.json \
+  --reviewed-sha256 "$REVIEWED_BATCH_SHA256" --photo-dir /private/path/reviewed-photos \
+  --photo-holds /private/path/photo-holds.json
+```
+
+```sh
+python -m trending.live_discovery_preview publish candidate.json \
+  --reviewed-sha256 "$REVIEWED_BATCH_SHA256" --photo-dir /private/path/reviewed-photos \
+  --photo-holds /private/path/photo-holds.json
+```
+
+Verify the exact lists and their stops in staging and iOS. Use the same file
+and digest to withdraw the preview when testing is done.
+
+```sh
+python -m trending.live_discovery_preview withdraw candidate.json \
+  --reviewed-sha256 "$REVIEWED_BATCH_SHA256"
+```
+
+Withdrawal hides only this preview and preserves its rows, shared venue
+evidence, and any QA saves. The preview command accepts only Lo_DB_DEV.
+It cannot approve or publish a production batch.
+
+### Preview verification
+
+1. Compare the batch report with the reviewed launch targets before requesting
+   approval. A valid digest and decodable images can still describe an
+   incomplete batch.
+2. Check the live photo URLs against the reviewed bytes. An exact cached
+   photo can outlive a publisher link. This check records held photos and exits
+   with status 2 if a link fails, changes bytes, or returns an undecodable image.
+
+   ```sh
+   python -m trending.live_discovery_photo_audit candidate.json \
+     --reviewed-sha256 "$REVIEWED_BATCH_SHA256" --output /private/path/live-photos.json
+   ```
+
+   Commons and Flickr asset hosts are available by default. Add a reviewed
+   HTTPS image CDN with `--allow-host`. The audit pauses requests to a host
+   that returns HTTP 429 and leaves its remaining photos on hold for a later run.
+3. Query the same city-specific editorial feed the app uses. Open each
+   candidate from Discover and compare the exact venue order, stop times,
+   photo URLs, and credits with the reviewed packet. Swipe the Plans carousel
+   to bring later cards fully into view before tapping.
+4. Check the Plan source link separately from the stop photos. Set
+   `route_link` in the reviewed Plan to a browsable source or route page.
+   Keep the routing API evidence in `route_source` and in the travel legs.
+   An older Plan without `route_link` still uses `route_source`.
+5. Withdraw the exact preview digest. Verify the preview disappears from
+   Discover and its detail URL returns 404. Keep the report and screenshots
+   outside the repository with the reviewed data.
+
+On December 26, a disposable PostgreSQL and loopback Encore rehearsal served
+five Plans across Hà Nội, TP.HCM, and Đà Nẵng. All 20 credited stop photos
+rendered in local iPhone simulator runs. Each Plan disappeared from Discover
+and returned 404 after withdrawal. The batch still lacked the full theme and
+Plan coverage required for release.
+
+## Plans Near You editorial brief
+
+Plan discovery is a Gen Z city guide for ages 15–30. Prefer outings people
+can realistically do with friends, such as photo booths, creative workshops,
+indie cafés, streetwear and vintage, casual food, and actively used hangout
+spots. Traditional sightseeing and adult nightlife are outside the default
+editorial selection. Existing route and imagery receipts can still be reused
+when the actual activity fits.
+
+A newly reviewed Plan includes an `audience` object with the reviewer and
+the specific outing hook. The `access` array records exact `place_id`,
+`source`, `checked_on`, and `all_ages` for each planned activity. Check
+whether teens can take part during that particular visit, including
+event-specific age restrictions. The `mentions` array records `place_id`,
+`source`, independent `publisher_id`, and `published_on`. Supply two recent
+independent recommendations tied to different stops. The initial windows are
+30 days for access checks and 60 days for recommendations. A human still
+checks the sources and whether the route fits the audience.
+
+The weekly compiler lists older, age-restricted, or under-sourced Plans in
+`plan_holds` and excludes them from the candidate. The staging publisher
+rechecks the same rule as of the Vietnam calendar day. Withdrawal keeps
+working for older batches regardless of this review.
+
+The staging publisher stores the earlier of the all-ages and trend evidence
+expiry dates with the exact batch digest. Deploy the matching backend review
+migration before using this path. Once the evidence expires or the batch
+digest changes, the Plan drops out of Discover while its normal detail and
+Saved access follow the existing rules.
+
+## Weekly source collection
+
+`python -m trending.live_discovery_collect --output discover-source-leads.jsonl`
+plans 27 searches using the current Vietnam date. Add `--as-of YYYY-MM-DD`
+to reproduce a previous queue. Each city gets one rotating catalog theme
+per category and separate social and web searches for Gen Z Plans. Catalog
+entries contain theme labels. Provider results supply the venue and Plan
+leads.
+
+Each week a different category or Plan source type moves to the front.
+The first three searches cover the same lane in all three cities, and the
+first city rotates when a lane comes back around. Even with only three
+searches above the reserve, all nine lanes get a turn. The metered fallback
+uses the deferred queue in the same order.
+
+The **Discover source collection** workflow runs on Monday at 07:00 Vietnam
+time and accepts a manual dispatch. It starts in plan-only mode. To fetch
+sources, configure the repository secret `SERPAPI_API_KEY` and set the
+repository variable `DISCOVER_SOURCE_COLLECTION_ENABLED` to `true`.
+Use a free-plan key dedicated to this workflow to keep other jobs from
+consuming the same quota concurrently. A run makes at most 27 searches
+and leaves the last 15 included searches available. Review the JSONL
+artifact before rerunning a live dispatch. The run stops on a provider
+failure and retains its receipt.
+
+To investigate a specific coverage gap, set both `city` and `theme` on a manual
+dispatch, or run the same queue locally:
+
+```sh
+python -m trending.live_discovery_collect --city danang --theme city-history \
+  --output danang-city-history-leads.jsonl
+```
+
+A Top 10 target queues three searches covering the web, TikTok, and Instagram.
+For Plans, choose `plans-web` or `plans-social` to run that lane once. Targeted
+live runs use the same free-plan checks and quota reserve as the weekly queue.
+
+The artifact is a list of unverified source leads. Next, open the original
+sources, verify venue identity and dates, review exact photo rights and
+bytes, and pass eligible evidence to the ranking and weekly review
+commands. OpenAI fallback remains an explicit action on the canonical
+accounting host. This workflow uses no database credentials. The weekly
+candidate still requires Stephen’s approval before production publication.
+
+When the weekly receipt contains quota deferrals, plan a bounded fallback on
+the canonical accounting host:
+
+```sh
+python -m trending.live_discovery_fallback discover-source-leads.jsonl \
+  --output-dir /private/path/discover-fallback
+```
+
+Run with a new output directory and `--execute` to call the existing metered
+OpenAI search. It uses at most one query per city, honors the shared rollout
+budget, and keeps its plan even if a request fails. Use `--limit 1` for a
+small rehearsal. Plan-only and already completed SerpApi queries are
+ineligible for fallback.
+
+## Original publisher evidence
+
+Set `DISCOVER_SOURCE_ALLOWED_HOSTS` to reviewed hostnames, one per line, to
+attach fetched publisher text and its SHA-256 receipt to the weekly
+collection artifact. Only explicit hosts can be fetched or followed on a
+redirect. Use hosts already cleared for public collection. The fetch step
+receives neither the SerpApi key nor database credentials.
+
+To rehearse an existing SerpApi or OpenAI lead receipt locally:
+
+```sh
+python -m trending.live_discovery_fetch leads.jsonl \
+  --output-dir /private/path/source-evidence
+python -m trending.live_discovery_fetch leads.jsonl \
+  --output-dir /private/path/source-evidence \
+  --allow-host publisher.example.com --execute
+```
+
+The first command previews candidate hostnames. The second saves original
+article text alongside link-level outcomes, including denied access and
+pages with no article body. Each successful capture has a separate input
+file suitable for `trending.live_discovery_extract`. A publisher date is
+saved when the page exposes one. A transport error or missing publication
+date supplies no evidence of a current venue, Plan, or image license.
+
+### Evidence attached to ranked editions
+
+The weekly candidate stores the ranking date and the reviewed branch
+evidence for every selected venue. Preflight recomputes the order as of
+that ranking date and verifies that each branch still qualifies on the
+preview date. It rejects an expired review, an altered order, missing
+branch evidence, and photo bytes reused for different venues. Rebuild
+older ranked drafts through the weekly assembler before a new preview.
+
+Weekly assembly checks the cached image bytes before ranking venues. A missing,
+altered, or undecodable image yields a venue-specific hold in the review report.
+The next eligible venue can fill the list when its evidence and photo pass. A
+Plan with a held stop photo stays out of the batch while other Plans continue
+through review. Preflight still rechecks every photo in the final candidate.
+Withdrawal still uses the original batch digest.
+
+### Check a proposed Plan stop against publisher hours
+
+When an original publisher page includes structured opening hours, use the
+exact name and complete street address shown on that page to verify a
+proposed start and duration. The command returns a read-only receipt.
+
+```sh
+python -m trending.live_discovery_hours 'https://publisher.example.com/exact-branch' \
+  --allow-host publisher.example.com --name 'Exact publisher branch name' \
+  --address 'Complete publisher branch address' --weekday Saturday \
+  --arrival 11:15 --minutes 20 --output /private/path/stop-hours.json
+```
+
+The check requires a single matching branch record and one continuous
+window for the whole visit. Date-limited hours do not count as a regular
+schedule. Operators should verify holiday exceptions, access and photo
+rights before approving the Plan.
+
+### Carry forward rejected photo evidence
+
+Pass the current private rejection register to weekly assembly and preview
+publication with `--photo-holds /private/path/photo-holds.json`. Each array
+entry contains `place_id`, `photo_sha256`, `reason`, and the original HTTPS
+`source` used for the decision. Use an explicit empty array when the
+review has no holds. The register is separate from downloaded photo bytes.
+A rejection is tied to the exact branch and exact file, so a new reviewed
+photo can qualify for the same venue.
+
+Weekly assembly records its input digest and excludes affected venues or
+Plans. Preview publication checks the latest register again before
+connecting to staging. Withdrawal continues to use the original batch.
+
+### Save Commons photo evidence for visual review
+
+For an already identified original Commons file, the photo command
+captures the file description, creator, and explicit commercial reuse
+license. It validates decoded bytes and writes them to the existing
+digest-keyed photo cache.
+
+```sh
+python -m trending.live_discovery_commons 'https://commons.wikimedia.org/wiki/File:Example.jpg' \
+  --cache /private/path/reviewed-photo-cache --receipt /private/path/commons-receipt.json
+```
+
+The receipt stays pending until a reviewer confirms the photo depicts the
+exact branch or stop. Preserve the author and license when adding that
+evidence to a candidate. Noncommercial, no-derivatives, and unverified
+licenses require a different cleared photo.
+
+Use the public Commons file index when the exact image URL is still a
+lead to find:
+
+```sh
+python -m trending.live_discovery_commons_search 'Bảo tàng Mỹ thuật Đà Nẵng' \
+  --output /private/path/commons-file-leads.json
+```
+
+Search results are unverified file-page links. Pass relevant links to
+the Commons evidence command and visually match them against original
+venue references. A busy response records a hold for later review.

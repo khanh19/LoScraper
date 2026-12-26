@@ -1,0 +1,56 @@
+"""Verify explicit photo permissions and safe file provenance."""
+
+from unittest import TestCase
+
+from bs4 import BeautifulSoup
+
+from trending.live_discovery_commons import license_url, read_file, reviewed_thumbnail
+
+SOURCE = "https://commons.wikimedia.org/wiki/File:Reviewed.jpg"
+
+
+def file_page(license_link: str) -> BeautifulSoup:
+    """Build one ordinary Commons file table with a publisher license."""
+    html = (
+        '<div class="fullImageLink"><a href="//upload.wikimedia.org/wikipedia/commons/3/31/Reviewed.jpg">'
+        'Original</a></div><table><tr><td id="fileinfotpl_aut">Author</td><td>Original author</td></tr>'
+        '<tr><td id="fileinfotpl_desc">Description</td><td>Bridge side path</td></tr></table>'
+        f'<p class="licensetpl"><a href="{license_link}">License</a></p>'
+    )
+    return BeautifulSoup(html, "html.parser")
+
+
+class LiveDiscoveryCommonsTests(TestCase):
+    """Keep source license and exact file URL attached to visual review."""
+
+    def test_reads_open_commercial_license_credit_and_original_path(self) -> None:
+        file = read_file(
+            file_page("//creativecommons.org/licenses/by-sa/4.0/deed.en"), source=SOURCE
+        )
+        self.assertEqual(file.credit, "Original author")
+        self.assertEqual(file.description, "Bridge side path")
+        self.assertEqual(
+            file.license, "https://creativecommons.org/licenses/by-sa/4.0/"
+        )
+        self.assertEqual(
+            file.photo_url,
+            "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/31/Reviewed.jpg/960px-Reviewed.jpg",
+        )
+
+    def test_rejects_noncommercial_unverified_and_wrong_host_links(self) -> None:
+        for url in (
+            "https://creativecommons.org/licenses/by-nc/4.0/",
+            "https://creativecommons.org/licenses/by-nd/4.0/",
+            "https://creativecommons.org/licenses/example/",
+            "https://example.org/licenses/by/4.0/",
+        ):
+            with self.subTest(url=url):
+                self.assertIsNone(license_url(url))
+                with self.assertRaisesRegex(
+                    ValueError, "explicit commercial reuse license"
+                ):
+                    read_file(file_page(url), source=SOURCE)
+        with self.assertRaisesRegex(ValueError, "direct Commons photograph"):
+            reviewed_thumbnail(
+                "https://example.org/wikipedia/commons/3/31/Reviewed.jpg"
+            )

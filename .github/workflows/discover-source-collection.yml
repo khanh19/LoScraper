@@ -1,0 +1,72 @@
+name: Discover source collection
+
+on:
+  schedule:
+    # Monday 07:00 in Vietnam. This workflow only collects unverified source leads.
+    - cron: "0 0 * * 1"
+  workflow_dispatch:
+    inputs:
+      city:
+        description: Optional city slug (hanoi, hcmc, or danang)
+        type: string
+      theme:
+        description: Catalog theme ID, plans-social, or plans-web for the chosen city
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: discover-source-collection
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Prepare queue or fetch current source leads
+        env:
+          FETCH_ENABLED: ${{ vars.DISCOVER_SOURCE_COLLECTION_ENABLED }}
+          SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
+          TARGET_CITY: ${{ inputs.city }}
+          TARGET_THEME: ${{ inputs.theme }}
+        run: |
+          args=(--output discover-source-leads.jsonl)
+          if [[ "$FETCH_ENABLED" == "true" ]]; then
+            args+=(--execute)
+          fi
+          if [[ -n "$TARGET_CITY" || -n "$TARGET_THEME" ]]; then
+            args+=(--city "$TARGET_CITY" --theme "$TARGET_THEME")
+          fi
+          python -m trending.live_discovery_collect "${args[@]}"
+      - name: Capture original text from approved publishers
+        if: vars.DISCOVER_SOURCE_COLLECTION_ENABLED == 'true' && vars.DISCOVER_SOURCE_ALLOWED_HOSTS != ''
+        env:
+          APPROVED_HOSTS: ${{ vars.DISCOVER_SOURCE_ALLOWED_HOSTS }}
+        run: |
+          args=()
+          while IFS= read -r host; do
+            if [[ -n "$host" ]]; then
+              args+=(--allow-host "$host")
+            fi
+          done <<< "$APPROVED_HOSTS"
+          python -m trending.live_discovery_fetch discover-source-leads.jsonl \
+            --output-dir discover-original-sources --execute "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: discover-source-leads
+          path: |
+            discover-source-leads.jsonl
+            discover-original-sources/manifest.jsonl
+            discover-original-sources/source-*.json
+          retention-days: 14

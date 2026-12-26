@@ -8,10 +8,15 @@ import hashlib
 import json
 from datetime import timedelta
 
+from psycopg.rows import DictRow
 from psycopg.types.json import Jsonb
 from .providers import ProviderDisabled
 
 CAMPAIGN = 'multimodal-v1'
+LIVE_DISCOVERY_CAMPAIGN = 'live-discovery-v1'
+LIVE_DISCOVERY_TOTAL_CAP = 200_000_000
+LIVE_DISCOVERY_OPENAI_CAP = 100_000_000
+ACCOUNTING_LOCK = "SELECT pg_advisory_xact_lock(hashtextextended('lo-engine-accounting',0))"
 CAPS = {'openai': 30_000_000, 'apify': 3_000_000, 'youtube': 0, 'brightdata': 0}
 # 2026-11-15: user requested continued Instagram review within five weeks.
 # Bounded extension of 24 outputs; historical usage and $3 ceiling preserved.
@@ -19,18 +24,19 @@ CAPS = {'openai': 30_000_000, 'apify': 3_000_000, 'youtube': 0, 'brightdata': 0}
 UNIT_CAPS = {'apify': 132, 'youtube': 1200, 'brightdata': 150, 'openai': 500}
 
 
-def digest(value):
+def digest(value: object) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
 
 
 class EngineStore:
-    def __init__(self, store):
+    def __init__(self, store, *, live_discovery: bool = False):
         self.store, self.db = store, store.db
+        self.campaign = LIVE_DISCOVERY_CAMPAIGN if live_discovery else CAMPAIGN
 
-    def key(self, provider, operation, inputs):
-        return digest([CAMPAIGN, provider, operation, inputs])
+    def key(self, provider: str, operation: str, inputs: object) -> str:
+        return digest([self.campaign, provider, operation, inputs])
 
-    def get(self, key):
+    def get(self, key: str) -> DictRow | None:
         return self.db.execute('SELECT * FROM discovery_engine_requests WHERE id=%s', (key,)).fetchone()
 
     def reserve(self, provider, operation, inputs, micros, units=1, remaining=None, verified_at=None):
@@ -38,7 +44,7 @@ class EngineStore:
             raise ValueError('invalid_reservation')
         key = self.key(provider, operation, inputs)
         with self.db.transaction():
-            self.db.execute("SELECT pg_advisory_xact_lock(hashtextextended('lo-engine-accounting',0))")
+            self.db.execute(ACCOUNTING_LOCK)
             old = self.get(key)
             if old:
                 return old, False
@@ -46,14 +52,17 @@ class EngineStore:
                 raise ProviderDisabled('accounting_overrun_requires_review')
             operation_cap = {('youtube','search'):12, ('openai','web_search'):30}.get((provider,operation))
             if operation_cap and self.db.execute('SELECT count(*) n FROM discovery_engine_requests WHERE campaign=%s AND provider=%s AND operation=%s',
-                    (CAMPAIGN,provider,operation)).fetchone()['n'] >= operation_cap:
+                    (self.campaign,provider,operation)).fetchone()['n'] >= operation_cap:
                 raise ProviderDisabled('operation_budget_exhausted')
             totals = self.db.execute('''SELECT
                 coalesce(sum(greatest(reserved_usd_micros,coalesce(actual_usd_micros,0))) FILTER(WHERE campaign=%s),0) campaign_usd,
                 coalesce(sum(units) FILTER(WHERE campaign=%s),0) campaign_units,
                 coalesce(sum(greatest(reserved_usd_micros,coalesce(actual_usd_micros,0))),0) lifetime
-                FROM discovery_engine_requests WHERE provider=%s''', (CAMPAIGN,CAMPAIGN,provider)).fetchone()
-            if totals['campaign_usd'] + micros > CAPS[provider] or totals['campaign_units'] + units > UNIT_CAPS[provider]:
+                FROM discovery_engine_requests WHERE provider=%s''', (self.campaign,self.campaign,provider)).fetchone()
+            provider_cap = self.provider_cap(provider)
+            if totals['campaign_usd'] + micros > provider_cap or totals['campaign_units'] + units > UNIT_CAPS[provider]:
+                raise ProviderDisabled('campaign_budget_exhausted')
+            if self.campaign == LIVE_DISCOVERY_CAMPAIGN and self.rollout_reserved() + micros > LIVE_DISCOVERY_TOTAL_CAP:
                 raise ProviderDisabled('campaign_budget_exhausted')
             if provider == 'openai' and totals['lifetime'] + micros > 250_000_000:
                 raise ProviderDisabled('openai_lifetime_budget_exhausted')
@@ -68,16 +77,33 @@ class EngineStore:
             row = self.db.execute('''INSERT INTO discovery_engine_requests
                 (id,campaign,provider,operation,status,reserved_usd_micros,units,input_hash)
                 VALUES (%s,%s,%s,%s,'reserved',%s,%s,%s) RETURNING *''',
-                (key,CAMPAIGN,provider,operation,micros,units,digest(inputs))).fetchone()
+                (key,self.campaign,provider,operation,micros,units,digest(inputs))).fetchone()
             return row, True
 
+    def provider_cap(self, provider: str) -> int:
+        """Keep previous campaign limits in place and cap OpenAI in the rollout."""
+        if self.campaign != LIVE_DISCOVERY_CAMPAIGN or provider not in {'openai', 'apify'}:
+            return CAPS[provider]
+        return LIVE_DISCOVERY_OPENAI_CAP if provider == 'openai' else LIVE_DISCOVERY_TOTAL_CAP
+
+    def rollout_reserved(self) -> int:
+        """Count each request at its largest known charge, including unresolved requests."""
+        row = self.db.execute(
+            """SELECT coalesce(sum(greatest(reserved_usd_micros, coalesce(actual_usd_micros, 0))), 0) AS total
+               FROM discovery_engine_requests WHERE campaign = %s""",
+            (LIVE_DISCOVERY_CAMPAIGN,),
+        ).fetchone()
+        return int(row['total'])
+
     def update(self, key, status, result=None, usage=None, actual=None, provider_id=None):
-        self.db.execute('''UPDATE discovery_engine_requests SET status=%s,
-            result=coalesce(%s,result),usage=coalesce(usage,'{}'::jsonb)||coalesce(%s,'{}'::jsonb),
-            actual_usd_micros=coalesce(%s,actual_usd_micros),
-            provider_job_id=coalesce(%s,provider_job_id),updated_at=now() WHERE id=%s''',
-            (status,Jsonb(result) if result is not None else None,Jsonb(usage) if usage is not None else None,
-             actual,provider_id,key))
+        with self.db.transaction():
+            self.db.execute(ACCOUNTING_LOCK)
+            self.db.execute('''UPDATE discovery_engine_requests SET status=%s,
+                result=coalesce(%s,result),usage=coalesce(usage,'{}'::jsonb)||coalesce(%s,'{}'::jsonb),
+                actual_usd_micros=coalesce(%s,actual_usd_micros),
+                provider_job_id=coalesce(%s,provider_job_id),updated_at=now() WHERE id=%s''',
+                (status,Jsonb(result) if result is not None else None,Jsonb(usage) if usage is not None else None,
+                 actual,provider_id,key))
 
     def evidence(self, package, extraction=None, judgment=None, reasons=()):
         identity = digest([package['url'],package['content_hash'],package['city_hint'],'lo-evidence-v2'])
