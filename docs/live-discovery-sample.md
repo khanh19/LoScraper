@@ -161,3 +161,27 @@ python -m trending.live_discovery_preview withdraw candidate.json \
 Withdrawal hides only this preview and preserves its rows, shared venue
 evidence, and any QA saves. The preview command accepts only Lo_DB_DEV.
 It cannot approve or publish a production batch.
+
+## Plans Near You editorial brief
+
+Plan discovery is a Gen Z city guide for ages 15–30. Prefer outings people
+can realistically do with friends, such as photo booths, creative workshops,
+indie cafés, streetwear and vintage, casual food, and actively used hangout
+spots. Traditional sightseeing and adult nightlife are outside the default
+editorial selection. Existing route and imagery receipts can still be reused
+when the actual activity fits.
+
+A newly reviewed Plan includes an `audience` object with the reviewer and
+the specific outing hook. The `access` array records exact `place_id`,
+`source`, `checked_on`, and `all_ages` for each planned activity. Check
+whether teens can take part during that particular visit, including
+event-specific age restrictions. The `mentions` array records `place_id`,
+`source`, independent `publisher_id`, and `published_on`. Supply two recent
+independent recommendations tied to different stops. The initial windows are
+30 days for access checks and 60 days for recommendations. A human still
+checks the sources and whether the route fits the audience.
+
+The weekly compiler lists older, age-restricted, or under-sourced Plans in
+`plan_holds` and excludes them from the candidate. The staging publisher
+rechecks the same rule as of the Vietnam calendar day. Withdrawal keeps
+working for older batches regardless of this review.

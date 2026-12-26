@@ -6,7 +6,9 @@ import argparse
 import hashlib
 import json
 import os
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import psycopg
 from psycopg import Connection
@@ -15,6 +17,7 @@ from psycopg.conninfo import conninfo_to_dict
 from trending.live_discovery_rehearse import edition_slug, stage_edition
 from trending.live_discovery_review import Edition, read_editions, review_batch
 from trending.live_discovery_sample import CATALOG
+from trending.plan_audience import plan_audience_hold
 from trending.store import database_target, validate_expected_target
 
 STAGING_PROJECT = "xofbxjbrzpsocnjdsmmk"
@@ -123,6 +126,12 @@ def main() -> None:
                 raise ValueError("Publishing requires the reviewed photo cache.")
             review_batch(payload, photo_directory=args.photo_dir)
         editions = read_editions(payload)
+        if not withdraw:
+            today = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()
+            for edition in editions:
+                hold = plan_audience_hold(edition, as_of=today)
+                if hold is not None:
+                    raise ValueError(f"{edition.city}/{edition.key} is held: {hold}")
         expected_target = os.environ["LO_DISCOVERY_PREVIEW_TARGET_SHA256"]
         validate_expected_target(expected_target)
         if os.environ.get("PGSERVICE"):

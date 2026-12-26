@@ -52,6 +52,36 @@ class StopTiming:
 
 
 @dataclass(frozen=True)
+class PlanAccessCheck:
+    """Record whether the planned activity at an exact branch admits teens."""
+
+    place_id: str
+    source: str
+    checked_on: str
+    all_ages: bool
+
+
+@dataclass(frozen=True)
+class PlanTrendMention:
+    """Bind a recent independent recommendation to a stop in the itinerary."""
+
+    place_id: str
+    source: str
+    publisher_id: str
+    published_on: str
+
+
+@dataclass(frozen=True)
+class PlanAudienceReview:
+    """Capture the product review behind an all-ages Gen Z outing."""
+
+    reviewer: str
+    hook: str
+    access: tuple[PlanAccessCheck, ...]
+    mentions: tuple[PlanTrendMention, ...]
+
+
+@dataclass(frozen=True)
 class Edition:
     """Preserve the order a reviewer sees on the device."""
 
@@ -64,6 +94,7 @@ class Edition:
     timings: tuple[StopTiming, ...] = ()
     subtitle: str = ""
     area: str = ""
+    audience: PlanAudienceReview | None = None
 
 
 def public_https(value: str) -> bool:
@@ -140,6 +171,21 @@ def check_edition(edition: Edition, *, theme_cities: dict[str, set[str]]) -> Non
         raise ValueError(f"{edition.key} lists a venue more than once.")
 
 
+def read_plan_audience(data: dict[str, object] | None) -> PlanAudienceReview | None:
+    """Decode the optional audience review, keeping historical drafts readable."""
+    if data is None:
+        return None
+    reviewer, hook, access, mentions = (data[key] for key in ("reviewer", "hook", "access", "mentions"))
+    if not isinstance(reviewer, str) or not isinstance(hook, str):
+        raise ValueError("A Plan audience review requires an editor and a specific outing hook.")
+    if not isinstance(access, list) or not isinstance(mentions, list):
+        raise ValueError("A Plan audience review needs structured access and trend evidence.")
+    return PlanAudienceReview(
+        reviewer, hook, tuple(PlanAccessCheck(**row) for row in access),
+        tuple(PlanTrendMention(**row) for row in mentions),
+    )
+
+
 def read_editions(payload: bytes) -> list[Edition]:
     """Read candidate editions from an operator-prepared document."""
     rows = json.loads(payload)
@@ -150,6 +196,7 @@ def read_editions(payload: bytes) -> list[Edition]:
             **row,
             "venues": [VenueEvidence(**venue) for venue in row["venues"]],
             "timings": tuple(StopTiming(**timing) for timing in row.get("timings", [])),
+            "audience": read_plan_audience(row.get("audience")),
         })
         for row in rows
     ]

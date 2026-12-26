@@ -5,12 +5,13 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
 
 from trending.live_discovery_rank import rank_theme, read_candidates
 from trending.live_discovery_review import read_editions, review_batch
+from trending.plan_audience import plan_audience_hold
 
 
 @dataclass(frozen=True)
@@ -48,8 +49,8 @@ def assemble_packet(
         edition = ranking.pop("edition")
         if edition is not None:
             editions.append(edition)
-    if plans is not None:
-        editions.extend(_plan_rows(plans))
+    plan_rows, plan_holds = _review_plans(plans, as_of=as_of) if plans is not None else ([], [])
+    editions.extend(plan_rows)
 
     week = as_of.isocalendar()
     report: dict[str, object] = {
@@ -57,6 +58,7 @@ def assemble_packet(
         "week": f"{week.year}-W{week.week:02d}",
         "status": "no_candidate_editions",
         "theme_rankings": rankings,
+        "plan_holds": plan_holds,
         "plan_input_sha256": hashlib.sha256(plans).hexdigest() if plans is not None else None,
     }
     if not editions:
@@ -70,10 +72,21 @@ def _rank_input(item: ThemeInput, *, as_of: date) -> dict[str, object]:
     return ranked
 
 
-def _plan_rows(payload: bytes) -> list[object]:
-    if any(edition.kind != "plan" for edition in read_editions(payload)):
+def _review_plans(
+    payload: bytes, *, as_of: date,
+) -> tuple[list[object], list[dict[str, str]]]:
+    editions = read_editions(payload)
+    if any(edition.kind != "plan" for edition in editions):
         raise ValueError("The Plan input may only contain Plans. Themes must come from ranking evidence.")
-    return json.loads(payload)
+    candidates: list[object] = []
+    holds: list[dict[str, str]] = []
+    for edition in editions:
+        reason = plan_audience_hold(edition, as_of=as_of)
+        if reason:
+            holds.append({"city": edition.city, "plan": edition.key, "reason": reason})
+        else:
+            candidates.append(asdict(edition))
+    return candidates, holds
 
 
 def _attach_candidate(

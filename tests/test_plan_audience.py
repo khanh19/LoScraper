@@ -1,0 +1,65 @@
+"""Enforce current evidence and all-ages access for Plans Near You."""
+
+import json
+import unittest
+from dataclasses import asdict, replace
+from datetime import date
+from pathlib import Path
+
+from trending.live_discovery_review import Edition, PlanAccessCheck, PlanAudienceReview, PlanTrendMention, VenueEvidence
+from trending.live_discovery_weekly import assemble_packet
+from trending.plan_audience import plan_audience_hold
+
+TODAY = date(2026, 12, 26)
+SOURCE = "https://example.org/branch"
+
+
+def reviewed_plan() -> Edition:
+    venues = [VenueEvidence(str(i), "hanoi", SOURCE, SOURCE, SOURCE, SOURCE, SOURCE, "a" * 64) for i in range(4)]
+    access = tuple(PlanAccessCheck(venue.place_id, SOURCE, TODAY.isoformat(), True) for venue in venues)
+    mentions = (
+        PlanTrendMention("0", "https://example.org/independent/1", "publisher-a", "2026-12-08"),
+        PlanTrendMention("1", "https://example.org/independent/2", "publisher-b", "2026-12-12"),
+    )
+    return Edition("plan", "photo-walk", "hanoi", venues,
+                   audience=PlanAudienceReview("editor", "Photo booth and creative workshops", access, mentions))
+
+
+class PlanAudienceTests(unittest.TestCase):
+    def test_historical_plan_stays_in_the_hold_report(self) -> None:
+        legacy = replace(reviewed_plan(), audience=None)
+        packet = assemble_packet(
+            inputs=[], plans=json.dumps([asdict(legacy)]).encode(), as_of=TODAY, photo_directory=Path("."),
+        )
+        self.assertIsNone(packet.candidate)
+        self.assertEqual(packet.report["plan_holds"], [
+            {"city": "hanoi", "plan": "photo-walk", "reason": "gen_z_editorial_review_required"},
+        ])
+
+    def test_positive_all_ages_access_is_required_for_every_stop(self) -> None:
+        plan = reviewed_plan()
+        review = plan.audience
+        assert review is not None
+        self.assertIsNone(plan_audience_hold(plan, as_of=TODAY))
+        restricted = replace(review, access=(replace(review.access[0], all_ages=False), *review.access[1:]))
+        self.assertEqual(plan_audience_hold(replace(plan, audience=restricted), as_of=TODAY),
+                         "current_all_ages_access_required_at_every_stop")
+        stale = replace(review, access=(replace(review.access[0], checked_on="2026-11-01"), *review.access[1:]))
+        self.assertEqual(plan_audience_hold(replace(plan, audience=stale), as_of=TODAY),
+                         "current_all_ages_access_required_at_every_stop")
+
+    def test_mentions_must_be_fresh_independent_and_cover_two_stops(self) -> None:
+        plan = reviewed_plan()
+        review = plan.audience
+        assert review is not None
+        first, second = review.mentions
+        for held in (
+            replace(second, place_id=first.place_id),
+            replace(second, publisher_id=first.publisher_id),
+            replace(second, source=first.source + "?utm_source=copy"),
+            replace(second, published_on="2026-10-10"),
+        ):
+            with self.subTest(held=held):
+                candidate = replace(plan, audience=replace(review, mentions=(first, held)))
+                self.assertEqual(plan_audience_hold(candidate, as_of=TODAY),
+                                 "two_recent_independent_stop_mentions_required")
