@@ -287,6 +287,18 @@ and leaves the last 15 included searches available. Review the JSONL
 artifact before rerunning a live dispatch. The run stops on a provider
 failure and retains its receipt.
 
+To investigate a specific coverage gap, set both `city` and `theme` on a manual
+dispatch, or run the same queue locally:
+
+```sh
+python -m trending.live_discovery_collect --city danang --theme city-history \
+  --output danang-city-history-leads.jsonl
+```
+
+A Top 10 target queues three searches covering the web, TikTok, and Instagram.
+For Plans, choose `plans-web` or `plans-social` to run that lane once. Targeted
+live runs use the same free-plan checks and quota reserve as the weekly queue.
+
 The artifact is a list of unverified source leads. Next, open the original
 sources, verify venue identity and dates, review exact photo rights and
 bytes, and pass eligible evidence to the ranking and weekly review

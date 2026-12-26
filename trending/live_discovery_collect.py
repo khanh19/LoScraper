@@ -81,9 +81,45 @@ def plan_searches(cities: list[str]) -> list[list[Search]]:
     return [social_searches, web_searches]
 
 
-def collect(path: Path, *, as_of: date, reserve: int, execute: bool) -> None:
+def targeted_searches(*, city: str, theme: str) -> list[Search]:
+    """Find fresh sources for one known city and catalog theme."""
+    if city not in CITY_NAMES:
+        raise ValueError("Select an existing Discover city.")
+    if theme in {"plans-social", "plans-web"}:
+        return [
+            search
+            for lane in plan_searches([city])
+            for search in lane
+            if search.theme == theme
+        ]
+    catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
+    for item in catalog["themes"] + catalog["proposed_themes"]:
+        if item["id"] == theme and city in item["cities"]:
+            label = item["vi"].removeprefix("Top 10 ")
+            query = f"{CITY_NAMES[city]} {label} địa chỉ"
+            return [
+                Search(city, theme, query),
+                Search(city, theme, f"{query} site:tiktok.com"),
+                Search(city, theme, f"{query} site:instagram.com"),
+            ]
+    raise ValueError("Select a catalog theme offered in the chosen city.")
+
+
+def collect(
+    path: Path,
+    *,
+    as_of: date,
+    reserve: int,
+    execute: bool,
+    city: str = "",
+    theme: str = "",
+) -> None:
     """Write a new receipt. Only explicitly enabled runs spend included quota."""
-    searches = weekly_searches(as_of=as_of)
+    searches = (
+        targeted_searches(city=city, theme=theme)
+        if city or theme
+        else weekly_searches(as_of=as_of)
+    )
     key = os.environ.get("SERPAPI_API_KEY") if execute else None
     if execute and not key:
         raise ValueError("SERPAPI_API_KEY is required for live collection.")
@@ -104,12 +140,23 @@ def main() -> None:
     )
     parser.add_argument("--reserve", type=int, default=DEFAULT_SEARCH_RESERVE)
     parser.add_argument("--execute", action="store_true")
+    parser.add_argument("--city", default="", choices=tuple(CITY_NAMES))
+    parser.add_argument(
+        "--theme", default="", help="Catalog theme ID for a targeted run."
+    )
     args = parser.parse_args()
     if args.reserve < 0:
         parser.error("--reserve must be zero or greater")
+    if bool(args.city) != bool(args.theme):
+        parser.error("--city and --theme must be provided together")
     try:
         collect(
-            args.output, as_of=args.as_of, reserve=args.reserve, execute=args.execute
+            args.output,
+            as_of=args.as_of,
+            reserve=args.reserve,
+            execute=args.execute,
+            city=args.city,
+            theme=args.theme,
         )
     except (OSError, ProviderDisabled, TypeError, ValueError) as error:
         parser.exit(

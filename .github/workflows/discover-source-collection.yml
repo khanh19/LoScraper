@@ -5,6 +5,13 @@ on:
     # Monday 07:00 in Vietnam. This workflow only collects unverified source leads.
     - cron: "0 0 * * 1"
   workflow_dispatch:
+    inputs:
+      city:
+        description: Optional city slug (hanoi, hcmc, or danang)
+        type: string
+      theme:
+        description: Catalog theme ID, plans-social, or plans-web for the chosen city
+        type: string
 
 permissions:
   contents: read
@@ -30,10 +37,15 @@ jobs:
         env:
           FETCH_ENABLED: ${{ vars.DISCOVER_SOURCE_COLLECTION_ENABLED }}
           SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
+          TARGET_CITY: ${{ inputs.city }}
+          TARGET_THEME: ${{ inputs.theme }}
         run: |
           args=(--output discover-source-leads.jsonl)
           if [[ "$FETCH_ENABLED" == "true" ]]; then
             args+=(--execute)
+          fi
+          if [[ -n "$TARGET_CITY" || -n "$TARGET_THEME" ]]; then
+            args+=(--city "$TARGET_CITY" --theme "$TARGET_THEME")
           fi
           python -m trending.live_discovery_collect "${args[@]}"
       - name: Capture original text from approved publishers

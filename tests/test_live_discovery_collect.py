@@ -12,6 +12,7 @@ from trending.live_discovery_collect import (
     WEEKLY_LANES,
     WEEKLY_SEARCH_LIMIT,
     collect,
+    targeted_searches,
     weekly_searches,
 )
 from trending.live_discovery_fallback import deferred_queries
@@ -22,6 +23,38 @@ AS_OF = date(2026, 12, 26)
 
 class LiveDiscoveryCollectTests(TestCase):
     """Keep all city and category lanes in a deterministic, bounded search plan."""
+
+    def test_targeted_theme_uses_web_and_separate_social_queries(self) -> None:
+        searches = targeted_searches(city="danang", theme="city-history")
+        self.assertEqual(len(searches), 3)
+        self.assertTrue(all(search.city == "danang" for search in searches))
+        self.assertTrue(all(search.theme == "city-history" for search in searches))
+        self.assertIn("Đà Nẵng Bảo tàng kể chuyện thành phố", searches[0].query)
+        self.assertTrue(searches[1].query.endswith("site:tiktok.com"))
+        self.assertTrue(searches[2].query.endswith("site:instagram.com"))
+
+    def test_invalid_target_cannot_open_receipt_or_call_provider(self) -> None:
+        with (
+            TemporaryDirectory() as directory,
+            patch("trending.live_discovery_collect.run_sample") as run,
+        ):
+            path = Path(directory) / "sources.jsonl"
+            with self.assertRaisesRegex(ValueError, "catalog theme"):
+                collect(
+                    path,
+                    as_of=AS_OF,
+                    reserve=15,
+                    execute=True,
+                    city="danang",
+                    theme="unknown",
+                )
+            self.assertFalse(path.exists())
+        run.assert_not_called()
+
+    def test_targeted_plan_reuses_the_matching_lane(self) -> None:
+        searches = targeted_searches(city="hanoi", theme="plans-social")
+        self.assertEqual(len(searches), 1)
+        self.assertIn("site:tiktok.com OR site:instagram.com", searches[0].query)
 
     def test_rotates_themes_within_each_category_and_city(self) -> None:
         current = weekly_searches(as_of=AS_OF)
@@ -51,7 +84,7 @@ class LiveDiscoveryCollectTests(TestCase):
             item["id"]: item["category"]
             for item in catalog["themes"] + catalog["proposed_themes"]
         }
-        offered_lanes = []
+        offered_lanes: list[str] = []
         for offset in range(WEEKLY_LANES):
             day = AS_OF + timedelta(weeks=offset)
             current = weekly_searches(as_of=day)
@@ -121,7 +154,7 @@ class LiveDiscoveryCollectTests(TestCase):
 
     def test_quota_fallback_also_reaches_top10_and_plan_sources(self) -> None:
         with TemporaryDirectory() as directory:
-            sections = set()
+            sections: set[str] = set()
             for offset in range(WEEKLY_LANES):
                 day = AS_OF + timedelta(weeks=offset)
                 path = Path(directory) / f"{offset}.jsonl"
