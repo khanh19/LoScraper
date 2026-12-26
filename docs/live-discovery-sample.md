@@ -474,6 +474,17 @@ python -m trending.live_discovery_commons_search 'Bảo tàng Mỹ thuật Đà 
   --output /private/path/commons-file-leads.json
 ```
 
-Search results are unverified file-page links. Pass relevant links to
-the Commons evidence command and visually match them against original
-venue references. A busy response records a hold for later review.
+Use the exact-name search by default. A broader keyword search can find
+photos whose captions use a different venue spelling. Choose the
+[MediaWiki REST search endpoint](https://www.mediawiki.org/wiki/API:REST_API/Reference/Sample_code:Search_pages)
+with the optional flag below.
+
+```sh
+python -m trending.live_discovery_commons_search 'Đà Nẵng chợ' \
+  --engine rest --output /private/path/commons-keyword-leads.json
+```
+
+Both searches return unverified original file pages. Pass relevant links to
+the Commons evidence command and visually match them against original venue
+references. A busy response records a hold and stops the request. Neither
+mode switches endpoints or retries a throttled request.

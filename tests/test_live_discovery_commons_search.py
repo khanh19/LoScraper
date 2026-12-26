@@ -3,7 +3,13 @@
 from unittest import TestCase
 from unittest.mock import patch
 
-from trending.live_discovery_commons_search import file_leads, search_photos
+from requests import HTTPError
+
+from trending.live_discovery_commons_search import (
+    COMMONS_REST_SEARCH,
+    file_leads,
+    search_photos,
+)
 
 
 class LiveDiscoveryCommonsSearchTests(TestCase):
@@ -40,3 +46,41 @@ class LiveDiscoveryCommonsSearchTests(TestCase):
         params = api.call_args.kwargs["params"]
         self.assertEqual(params["srsearch"], '"Bảo tàng Đà Nẵng"')
         self.assertEqual(params["srnamespace"], "6")
+
+    def test_rest_filters_documents_and_keeps_original_photo_pages(self) -> None:
+        with patch("trending.live_discovery_commons_search.requests.get") as api:
+            api.return_value.__enter__.return_value.json.return_value = {
+                "pages": [
+                    {"title": "File:City guide.pdf"},
+                    {"title": "Category:Venues"},
+                    {"title": "File:Chợ Khuê Mỹ.jpg"},
+                    {"title": "File:Chợ_Khuê_Mỹ.jpg"},
+                    {"title": "File:Chợ Hàn.WEBP"},
+                ]
+            }
+            leads = search_photos("Đà Nẵng chợ", engine="rest")
+        self.assertEqual(api.call_args.args[0], COMMONS_REST_SEARCH)
+        self.assertEqual(
+            api.call_args.kwargs["params"], {"q": "Đà Nẵng chợ", "limit": "15"}
+        )
+        self.assertEqual(
+            [lead.title for lead in leads],
+            ["File:Chợ Khuê Mỹ.jpg", "File:Chợ Hàn.WEBP"],
+        )
+        self.assertTrue(
+            all(
+                lead.source.startswith("https://commons.wikimedia.org/wiki/File:")
+                for lead in leads
+            )
+        )
+
+    def test_rate_limit_does_not_switch_endpoints(self) -> None:
+        with (
+            patch("trending.live_discovery_commons_search.requests.get") as api,
+            self.assertRaises(HTTPError),
+        ):
+            api.return_value.__enter__.return_value.raise_for_status.side_effect = (
+                HTTPError("429")
+            )
+            search_photos("Chợ Đống Đa", engine="rest")
+        self.assertEqual(api.call_count, 1)

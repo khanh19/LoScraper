@@ -1,4 +1,4 @@
-"""Find original Commons file-page leads for an exact venue name."""
+"""Find original Commons file-page leads by exact name or venue keywords."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import argparse
 import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Literal
 from urllib.parse import quote
 
 import requests
@@ -13,9 +14,12 @@ import requests
 from trending.providers import ProviderDisabled
 
 COMMONS_API = "https://commons.wikimedia.org/w/api.php"
+COMMONS_REST_SEARCH = "https://commons.wikimedia.org/w/rest.php/v1/search/page"
 FILE_PAGE = "https://commons.wikimedia.org/wiki/"
 RESULT_LIMIT = 15
 QUERY_LIMIT = 160
+PHOTO_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp")
+SearchEngine = Literal["action", "rest"]
 
 
 @dataclass(frozen=True)
@@ -36,22 +40,41 @@ def file_leads(payload: object) -> list[PhotoLead]:
     results = payload.get("query")
     if not isinstance(results, dict) or not isinstance(results.get("search"), list):
         raise TypeError("Commons did not return its expected search list.")
+    return photo_links(
+        [
+            row.get("title")
+            for row in results["search"]
+            if isinstance(row, dict) and row.get("ns") == 6
+        ]
+    )
+
+
+def rest_file_leads(payload: object) -> list[PhotoLead]:
+    """Keep photograph links from a REST search across Commons namespaces."""
+    if not isinstance(payload, dict) or not isinstance(
+        pages := payload.get("pages"), list
+    ):
+        raise TypeError("Commons REST did not return its expected page list.")
+    return photo_links([row.get("title") for row in pages if isinstance(row, dict)])
+
+
+def photo_links(titles: list[object]) -> list[PhotoLead]:
+    """Keep only supported Commons image files in provider order."""
     leads = []
     seen: set[str] = set()
-    for row in results["search"]:
-        if not isinstance(row, dict) or row.get("ns") != 6:
+    for title in titles:
+        if not isinstance(title, str) or not title.startswith("File:"):
             continue
-        title = row.get("title")
-        if not isinstance(title, str) or not title.startswith("File:") or title in seen:
+        key = title.replace(" ", "_")
+        if key in seen or not key.lower().endswith(PHOTO_SUFFIXES):
             continue
-        seen.add(title)
-        source = FILE_PAGE + quote(title.replace(" ", "_"), safe=":")
-        leads.append(PhotoLead(title, source))
+        seen.add(key)
+        leads.append(PhotoLead(title, FILE_PAGE + quote(key, safe=":")))
     return leads
 
 
-def search_photos(query: str) -> list[PhotoLead]:
-    """Ask the public Commons API for an exact phrase in the file namespace."""
+def search_photos(query: str, *, engine: SearchEngine = "action") -> list[PhotoLead]:
+    """Query one public Commons endpoint without falling back on a throttle."""
     terms = query.strip()
     if (
         not 1 <= len(terms) <= QUERY_LIMIT
@@ -61,9 +84,13 @@ def search_photos(query: str) -> list[PhotoLead]:
         raise ValueError(
             f"Supply an unquoted place name of up to {QUERY_LIMIT} characters."
         )
-    with requests.get(
-        COMMONS_API,
-        params={
+    if engine == "rest":
+        endpoint = COMMONS_REST_SEARCH
+        params = {"q": terms, "limit": str(RESULT_LIMIT)}
+        parse = rest_file_leads
+    else:
+        endpoint = COMMONS_API
+        params = {
             "action": "query",
             "list": "search",
             "srnamespace": "6",
@@ -71,12 +98,16 @@ def search_photos(query: str) -> list[PhotoLead]:
             "srsearch": f'"{terms}"',
             "srlimit": str(RESULT_LIMIT),
             "format": "json",
-        },
+        }
+        parse = file_leads
+    with requests.get(
+        endpoint,
+        params=params,
         headers={"User-Agent": "LoDiscoveryBot/1.0 (+https://www.lodiscover.com/)"},
         timeout=(8, 12),
     ) as response:
         response.raise_for_status()
-        return file_leads(response.json())
+        return parse(response.json())
 
 
 def main() -> None:
@@ -84,14 +115,24 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("query")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--engine",
+        choices=("action", "rest"),
+        default="action",
+        help="Use quote-matched Action API search or broader MediaWiki REST keyword search.",
+    )
     args = parser.parse_args()
     try:
         with args.output.open("x", encoding="utf-8") as output:
             try:
-                leads = search_photos(args.query)
+                leads = search_photos(args.query, engine=args.engine)
             except (ProviderDisabled, TypeError, ValueError, requests.RequestException):
                 json.dump(
-                    {"status": "held_commons_search", "query": args.query},
+                    {
+                        "status": "held_commons_search",
+                        "query": args.query,
+                        "engine": args.engine,
+                    },
                     output,
                     ensure_ascii=False,
                 )
@@ -101,6 +142,7 @@ def main() -> None:
                 {
                     "status": "unverified_photo_leads",
                     "query": args.query,
+                    "engine": args.engine,
                     "leads": [asdict(lead) for lead in leads],
                 },
                 output,
