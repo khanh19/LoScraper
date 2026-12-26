@@ -12,7 +12,12 @@ from pathlib import Path
 from PIL import Image
 
 from trending.live_discovery_review import (
-    Edition, PlanAccessCheck, PlanAudienceReview, PlanTrendMention, StopTiming, VenueEvidence,
+    Edition,
+    PlanAccessCheck,
+    PlanAudienceReview,
+    PlanTrendMention,
+    StopTiming,
+    VenueEvidence,
 )
 from trending.live_discovery_weekly import assemble_packet
 from trending.plan_audience import plan_audience_expiry, plan_audience_hold
@@ -44,19 +49,24 @@ class PlanAudienceTests(unittest.TestCase):
         ])
 
     def test_eligible_plan_enters_weekly_candidate_with_its_evidence(self) -> None:
-        with io.BytesIO() as buffer:
-            Image.new("RGB", (2, 2), "red").save(buffer, format="PNG")
-            photo = buffer.getvalue()
-        digest = hashlib.sha256(photo).hexdigest()
         plan = reviewed_plan()
-        venues = [replace(venue, photo_sha256=digest) for venue in plan.venues]
+        photos = {}
+        venues = []
+        for index, venue in enumerate(plan.venues):
+            with io.BytesIO() as buffer:
+                Image.new("RGB", (2, 2), (index, 0, 0)).save(buffer, format="PNG")
+                photo = buffer.getvalue()
+            digest = hashlib.sha256(photo).hexdigest()
+            photos[digest] = photo
+            venues.append(replace(venue, photo_sha256=digest))
         timings = (StopTiming("09:00", 30, 0),) + tuple(
             StopTiming(f"{hour}:00", 30, 15, SOURCE) for hour in range(10, 13)
         )
         plan = replace(plan, venues=venues, title="Photo walk", route_source=SOURCE, timings=timings)
         with tempfile.TemporaryDirectory() as temp:
             directory = Path(temp)
-            (directory / digest).write_bytes(photo)
+            for digest, photo in photos.items():
+                (directory / digest).write_bytes(photo)
             packet = assemble_packet(
                 inputs=[], plans=json.dumps([asdict(plan)]).encode(), as_of=TODAY, photo_directory=directory,
             )
