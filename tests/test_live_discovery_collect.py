@@ -1,0 +1,98 @@
+"""Verify the weekly queue and paid-provider boundary without live requests."""
+
+import json
+from datetime import date, timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import patch
+
+from trending.live_discovery_collect import (
+    CATEGORIES,
+    WEEKLY_SEARCH_LIMIT,
+    collect,
+    weekly_searches,
+)
+from trending.live_discovery_sample import CATALOG, CITY_NAMES
+
+AS_OF = date(2026, 12, 26)
+
+
+class LiveDiscoveryCollectTests(TestCase):
+    """Keep all city and category lanes in a deterministic, bounded search plan."""
+
+    def test_rotates_themes_within_each_category_and_city(self) -> None:
+        current = weekly_searches(as_of=AS_OF)
+        following = weekly_searches(as_of=AS_OF + timedelta(days=7))
+        self.assertEqual(current, weekly_searches(as_of=AS_OF - timedelta(days=1)))
+        self.assertEqual(len(current), WEEKLY_SEARCH_LIMIT)
+        self.assertEqual(len(set(current)), WEEKLY_SEARCH_LIMIT)
+        catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
+        categories = {
+            item["id"]: item["category"]
+            for item in catalog["themes"] + catalog["proposed_themes"]
+        }
+        for city in CITY_NAMES:
+            themes = [item.theme for item in current if item.city == city]
+            self.assertEqual(set(themes[:2]), {"plans-social", "plans-web"})
+            self.assertEqual(
+                tuple(categories[theme] for theme in themes[2:]), CATEGORIES
+            )
+        self.assertEqual(current[:6], following[:6])
+        self.assertTrue(
+            all(
+                old.theme != new.theme
+                for old, new in zip(current[6:], following[6:], strict=True)
+            )
+        )
+
+    def test_plan_only_writes_a_receipt_and_never_calls_provider(self) -> None:
+        with (
+            TemporaryDirectory() as directory,
+            patch("trending.live_discovery_collect.run_sample") as run,
+        ):
+            path = Path(directory) / "sources.jsonl"
+            collect(path, as_of=AS_OF, reserve=15, execute=False)
+            with self.assertRaises(FileExistsError):
+                collect(path, as_of=AS_OF, reserve=15, execute=False)
+            rows = [
+                json.loads(line)
+                for line in path.read_text(encoding="utf-8").splitlines()
+            ]
+        run.assert_not_called()
+        self.assertEqual(len(rows), WEEKLY_SEARCH_LIMIT)
+        self.assertTrue(
+            all(row["status"] == "planned" and not row["leads"] for row in rows)
+        )
+
+    def test_execution_preserves_provider_quota_and_defers_remaining_queries(
+        self,
+    ) -> None:
+        with (
+            TemporaryDirectory() as directory,
+            patch.dict("os.environ", {"SERPAPI_API_KEY": "test"}),
+            patch(
+                "trending.live_discovery_sample.api_json",
+                return_value={
+                    "account_status": "Active",
+                    "plan_monthly_price": 0,
+                    "plan_id": "free",
+                    "plan_searches_left": 18,
+                },
+            ),
+            patch(
+                "trending.live_discovery_sample.search_sources", return_value=[]
+            ) as search,
+        ):
+            path = Path(directory) / "sources.jsonl"
+            collect(path, as_of=AS_OF, reserve=15, execute=True)
+            rows = [
+                json.loads(line)
+                for line in path.read_text(encoding="utf-8").splitlines()
+            ]
+        self.assertEqual(search.call_count, 3)
+        self.assertEqual(sum(row["status"] == "complete" for row in rows), 3)
+        self.assertEqual(
+            sum(row["status"] == "deferred_quota" for row in rows),
+            WEEKLY_SEARCH_LIMIT - 3,
+        )

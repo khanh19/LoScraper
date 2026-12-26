@@ -247,3 +247,29 @@ expiry dates with the exact batch digest. Deploy the matching backend review
 migration before using this path. Once the evidence expires or the batch
 digest changes, the Plan drops out of Discover while its normal detail and
 Saved access follow the existing rules.
+
+## Weekly source collection
+
+`python -m trending.live_discovery_collect --output discover-source-leads.jsonl`
+plans 27 searches using the current Vietnam date. Add `--as-of YYYY-MM-DD`
+to reproduce a previous queue. Each city gets one rotating catalog theme
+per category and separate social and web searches for Gen Z Plans. Catalog
+entries contain theme labels. Provider results supply the venue and Plan
+leads.
+
+The **Discover source collection** workflow runs on Monday at 07:00 Vietnam
+time and accepts a manual dispatch. It starts in plan-only mode. To fetch
+sources, configure the repository secret `SERPAPI_API_KEY` and set the
+repository variable `DISCOVER_SOURCE_COLLECTION_ENABLED` to `true`.
+Use a free-plan key dedicated to this workflow to keep other jobs from
+consuming the same quota concurrently. A run makes at most 27 searches
+and leaves the last 15 included searches available. Review the JSONL
+artifact before rerunning a live dispatch. The run stops on a provider
+failure and retains its receipt.
+
+The artifact is a list of unverified source leads. Next, open the original
+sources, verify venue identity and dates, review exact photo rights and
+bytes, and pass eligible evidence to the ranking and weekly review
+commands. OpenAI fallback remains an explicit action on the canonical
+accounting host. This workflow uses no database credentials. The weekly
+candidate still requires Stephen’s approval before production publication.
