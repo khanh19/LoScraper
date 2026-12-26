@@ -41,3 +41,23 @@ The command reports structural failures, missing categories and Plan counts,
 and the SHA-256 of the exact candidate file. A successful preflight still
 requires a human check of the source evidence and a separate decision to
 publish that exact file. The command does not contact providers or databases.
+
+## Evidence extraction and rollout accounting
+
+Run `python -m trending.live_discovery_extract source.json output.json` to
+validate a source document without a provider call. The input contains the
+original HTTPS URL, city hint, verified fetch date and provider-fetched text.
+
+Live extraction requires `--execute`, the existing OpenAI integration and
+`OPENAI_DATABASE_URL` pointed at the single canonical local accounting
+database with the engine schema. Use the same durable database for every
+rollout worker. Do not create a new database to reset this campaign's usage.
+The rollout uses a $200 joint reservation ceiling and a $100 OpenAI subcap.
+The existing account lifetime and request allowances still apply. Unresolved
+requests retain their reservations.
+
+The extractor does not use model search. It keeps only leads whose quoted
+text is present in the supplied source. Its output is still candidate evidence
+and must be checked for exact branch, city, freshness and photo rights.
+Included SerpApi searches continue to use the free allowance guard. Paid
+SerpApi and Bright Data calls are not enabled by this command.
