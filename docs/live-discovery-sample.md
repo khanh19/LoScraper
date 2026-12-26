@@ -87,3 +87,12 @@ against `LO_REHEARSAL_DATABASE_URL` on a disposable loopback database named
 evidence first. A Plan needs its reviewed title and route source. The
 rehearsal confirms that the backend editorial views return the exact branch
 order, then always rolls back. It cannot write to hosted staging or production.
+
+Plans also supply one ordered `timings` record per stop. Each record has a
+local `arrival` (HH:MM), `visit_minutes`, and `travel_minutes` from the
+previous stop. A sourced travel estimate is required after the first stop.
+Use `day_offset: 1` for post-midnight stops. Preflight rejects timetables
+that overlap a previous visit or its travel time. The database rehearsal
+rejects missing or placeholder coordinates and checks that the branch order
+is visible. Source reviewers still confirm operating hours, access and the
+chosen transportation mode before approval.

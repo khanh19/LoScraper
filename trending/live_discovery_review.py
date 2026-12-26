@@ -18,6 +18,7 @@ EditionKind = Literal["theme", "plan"]
 PLAN_COUNT = 6
 RANKED_VENUE_COUNT = 10
 HEX_DIGEST = re.compile(r"[0-9a-f]{64}")
+CLOCK_TIME = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,17 @@ class VenueEvidence:
 
 
 @dataclass(frozen=True)
+class StopTiming:
+    """Record a feasible local visit and its preceding travel allowance."""
+
+    arrival: str
+    visit_minutes: int
+    travel_minutes: int
+    travel_source: str | None = None
+    day_offset: int = 0
+
+
+@dataclass(frozen=True)
 class Edition:
     """Preserve the order a reviewer sees on the device."""
 
@@ -44,6 +56,7 @@ class Edition:
     venues: list[VenueEvidence]
     route_source: str | None = None
     title: str | None = None
+    timings: tuple[StopTiming, ...] = ()
 
 
 def public_https(value: str) -> bool:
@@ -74,6 +87,32 @@ def check_venue(venue: VenueEvidence, *, city: str) -> None:
         raise ValueError(f"{venue.place_id} needs a verified photo digest.")
 
 
+def check_plan_timing(edition: Edition) -> None:
+    """Reject a timetable that cannot fit the reviewed travel and visit durations."""
+    if len(edition.timings) != len(edition.venues):
+        raise ValueError(f"{edition.key} needs a timetable entry for every stop.")
+    prior_end = None
+    for timing in edition.timings:
+        if (
+            not isinstance(timing.arrival, str) or not CLOCK_TIME.fullmatch(timing.arrival)
+            or type(timing.day_offset) is not int or not 0 <= timing.day_offset <= 1
+            or type(timing.visit_minutes) is not int or not 1 <= timing.visit_minutes <= 360
+            or type(timing.travel_minutes) is not int or not 0 <= timing.travel_minutes <= 180
+        ):
+            raise ValueError(f"{edition.key} has an invalid stop timetable.")
+        hours, minutes = map(int, timing.arrival.split(":"))
+        start = timing.day_offset * 1440 + hours * 60 + minutes
+        if prior_end is None:
+            if timing.day_offset != 0 or timing.travel_minutes != 0 or timing.travel_source is not None:
+                raise ValueError(f"{edition.key} must start on day one without an incoming leg.")
+        elif (
+            timing.travel_minutes < 1 or not public_https(timing.travel_source or "")
+            or start < prior_end + timing.travel_minutes
+        ):
+            raise ValueError(f"{edition.key} does not leave enough time for a sourced travel leg.")
+        prior_end = start + timing.visit_minutes
+
+
 def check_edition(edition: Edition, *, theme_cities: dict[str, set[str]]) -> None:
     """Check one ranked list or one editorial route without publishing it."""
     if edition.city not in CITY_NAMES or not isinstance(edition.key, str) or not edition.key.strip():
@@ -84,6 +123,7 @@ def check_edition(edition: Edition, *, theme_cities: dict[str, set[str]]) -> Non
     elif edition.kind == "plan":
         if len(edition.venues) not in (4, 5) or not public_https(edition.route_source or ""):
             raise ValueError(f"{edition.key} needs four or five stops and source evidence for the route.")
+        check_plan_timing(edition)
     else:
         raise ValueError("Unknown edition kind.")
     for venue in edition.venues:
@@ -97,7 +137,14 @@ def read_editions(payload: bytes) -> list[Edition]:
     rows = json.loads(payload)
     if not isinstance(rows, list) or not rows or not all(isinstance(row, dict) for row in rows):
         raise ValueError("Expected a nonempty array of edition records.")
-    return [Edition(**{**row, "venues": [VenueEvidence(**venue) for venue in row["venues"]]}) for row in rows]
+    return [
+        Edition(**{
+            **row,
+            "venues": [VenueEvidence(**venue) for venue in row["venues"]],
+            "timings": tuple(StopTiming(**timing) for timing in row.get("timings", [])),
+        })
+        for row in rows
+    ]
 
 
 def review_batch(payload: bytes) -> dict[str, object]:

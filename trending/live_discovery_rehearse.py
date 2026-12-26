@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 from pathlib import Path
@@ -33,10 +34,10 @@ def connect_disposable(url: str) -> Connection:
     )
 
 
-def eligible_place(db: Connection, *, city_id: str, venue: VenueEvidence) -> tuple[str, str]:
+def eligible_place(db: Connection, *, city_id: str, venue: VenueEvidence) -> tuple[str, str, float | None, float | None]:
     """Resolve an exact previously reviewed branch and photo without replacing shared evidence."""
     rows = db.execute(
-        """SELECT p.id::text, p.name
+        """SELECT p.id::text, p.name, p.latitude::float8, p.longitude::float8
            FROM public.places p JOIN public.top_area_venue_evidence e ON e.place_id = p.id
            WHERE p.city_id = %s AND p.is_active
              AND (p.id::text = %s OR p.google_place_id = %s)
@@ -49,6 +50,22 @@ def eligible_place(db: Connection, *, city_id: str, venue: VenueEvidence) -> tup
     if len(rows) != 1:
         raise ValueError(f"{venue.place_id} has no unique current branch and photo match on the target.")
     return rows[0]
+
+
+def check_plan_coordinates(places: list[tuple[str, str, float | None, float | None]]) -> None:
+    """Hold rehearsals with missing, placeholder, or identical adjoining coordinates."""
+    previous = None
+    for _, name, latitude, longitude in places:
+        if (
+            latitude is None or longitude is None
+            or not math.isfinite(latitude) or not math.isfinite(longitude)
+            or not -90 <= latitude <= 90 or not -180 <= longitude <= 180
+            or (latitude, longitude) == (0, 0)
+        ):
+            raise ValueError(f"{name} is missing valid Plan coordinates on the target.")
+        if previous == (latitude, longitude):
+            raise ValueError(f"{name} shares the previous stop's coordinates.")
+        previous = (latitude, longitude)
 
 
 def stage_edition(db: Connection, *, edition: Edition, digest: str, themes: dict[str, dict[str, str]]) -> str:
@@ -78,6 +95,8 @@ def stage_edition(db: Connection, *, edition: Edition, digest: str, themes: dict
     places = [eligible_place(db, city_id=city[0], venue=venue) for venue in edition.venues]
     if len({place[0] for place in places}) != len(places):
         raise ValueError(f"{slug} contains duplicate branch aliases.")
+    if not theme:
+        check_plan_coordinates(places)
     row = db.execute(
         """INSERT INTO public.place_lists (city_id, slug, title, list_type, category, visibility, source_hash)
            VALUES (%s, %s, %s, %s, %s, 'public', %s) RETURNING id""",
@@ -85,11 +104,12 @@ def stage_edition(db: Connection, *, edition: Edition, digest: str, themes: dict
     ).fetchone()
     if row is None:
         raise ValueError("Expected a staged list identifier.")
-    for order, (place_id, name) in enumerate(places, 1):
+    for order, (place_id, name, _, _) in enumerate(places, 1):
+        time_label = edition.timings[order - 1].arrival if not theme else ""
         db.execute(
-            """INSERT INTO public.place_list_entries (list_id, place_id, seed_name, stop_order)
-               VALUES (%s, %s, %s, %s)""",
-            (row[0], place_id, f"{order}. {name}", order),
+            """INSERT INTO public.place_list_entries (list_id, place_id, seed_name, stop_order, time_label)
+               VALUES (%s, %s, %s, %s, %s)""",
+            (row[0], place_id, f"{order}. {name}", order, time_label),
         )
     db.execute(
         """INSERT INTO public.discovery_editorial_lists (list_id, theme_key, reviewed_at, source_url)
@@ -101,7 +121,7 @@ def stage_edition(db: Connection, *, edition: Edition, digest: str, themes: dict
         sql.SQL("SELECT place_id::text FROM public.{} WHERE list_id = %s ORDER BY stop_order").format(sql.Identifier(view)),
         (row[0],),
     ).fetchall()
-    if [r[0] for r in visible] != [place_id for place_id, _ in places]:
+    if [r[0] for r in visible] != [place[0] for place in places]:
         raise ValueError(f"{slug} failed the editorial read contract.")
     return slug
 
