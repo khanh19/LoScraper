@@ -9,10 +9,12 @@ from unittest.mock import patch
 
 from trending.live_discovery_collect import (
     CATEGORIES,
+    WEEKLY_LANES,
     WEEKLY_SEARCH_LIMIT,
     collect,
     weekly_searches,
 )
+from trending.live_discovery_fallback import deferred_queries
 from trending.live_discovery_sample import CATALOG, CITY_NAMES
 
 AS_OF = date(2026, 12, 26)
@@ -34,17 +36,37 @@ class LiveDiscoveryCollectTests(TestCase):
         }
         for city in CITY_NAMES:
             themes = [item.theme for item in current if item.city == city]
-            self.assertEqual(set(themes[:2]), {"plans-social", "plans-web"})
             self.assertEqual(
-                tuple(categories[theme] for theme in themes[2:]), CATEGORIES
+                set(themes) - categories.keys(), {"plans-social", "plans-web"}
             )
-        self.assertEqual(current[:6], following[:6])
-        self.assertTrue(
-            all(
-                old.theme != new.theme
-                for old, new in zip(current[6:], following[6:], strict=True)
+            self.assertCountEqual(
+                (categories[theme] for theme in themes if theme in categories),
+                CATEGORIES,
             )
-        )
+        self.assertNotEqual(current[:3], following[:3])
+
+    def test_scarce_quota_rotates_every_lane_and_included_city(self) -> None:
+        catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
+        categories = {
+            item["id"]: item["category"]
+            for item in catalog["themes"] + catalog["proposed_themes"]
+        }
+        offered_lanes = []
+        for offset in range(WEEKLY_LANES):
+            day = AS_OF + timedelta(weeks=offset)
+            current = weekly_searches(as_of=day)
+            following = weekly_searches(as_of=day + timedelta(weeks=WEEKLY_LANES))
+            leading = {categories.get(item.theme, item.theme) for item in current[:3]}
+            self.assertEqual(len(leading), 1)
+            offered_lanes.extend(leading)
+            self.assertEqual({item.city for item in current[:3]}, set(CITY_NAMES))
+            self.assertNotEqual(current[0].city, following[0].city)
+            if leading.intersection(CATEGORIES):
+                self.assertNotEqual(
+                    {item.theme for item in current[:3]},
+                    {item.theme for item in following[:3]},
+                )
+        self.assertCountEqual(offered_lanes, (*CATEGORIES, "plans-social", "plans-web"))
 
     def test_plan_only_writes_a_receipt_and_never_calls_provider(self) -> None:
         with (
@@ -96,3 +118,18 @@ class LiveDiscoveryCollectTests(TestCase):
             sum(row["status"] == "deferred_quota" for row in rows),
             WEEKLY_SEARCH_LIMIT - 3,
         )
+
+    def test_quota_fallback_also_reaches_top10_and_plan_sources(self) -> None:
+        with TemporaryDirectory() as directory:
+            sections = set()
+            for offset in range(WEEKLY_LANES):
+                day = AS_OF + timedelta(weeks=offset)
+                path = Path(directory) / f"{offset}.jsonl"
+                collect(path, as_of=day, reserve=15, execute=False)
+                payload = path.read_text(encoding="utf-8").replace(
+                    '"planned"', '"deferred_quota"'
+                )
+                queries = deferred_queries(payload)
+                self.assertEqual({query.city for query in queries}, set(CITY_NAMES))
+                sections.update(query.section for query in queries)
+        self.assertEqual(sections, {"plans", "top10"})

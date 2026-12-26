@@ -258,6 +258,12 @@ per category and separate social and web searches for Gen Z Plans. Catalog
 entries contain theme labels. Provider results supply the venue and Plan
 leads.
 
+Each week a different category or Plan source type moves to the front.
+The first three searches cover the same lane in all three cities, and the
+first city rotates when a lane comes back around. Even with only three
+searches above the reserve, all nine lanes get a turn. The metered fallback
+uses the deferred queue in the same order.
+
 The **Discover source collection** workflow runs on Monday at 07:00 Vietnam
 time and accepts a manual dispatch. It starts in plan-only mode. To fetch
 sources, configure the repository secret `SERPAPI_API_KEY` and set the

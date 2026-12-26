@@ -20,42 +20,65 @@ from trending.live_discovery_sample import (
 from trending.providers import ProviderDisabled
 
 CATEGORIES = ("restaurant", "cafe", "bar", "bakery", "park", "museum", "shopping")
-WEEKLY_SEARCH_LIMIT = len(CITY_NAMES) * (len(CATEGORIES) + 2)
+WEEKLY_LANES = len(CATEGORIES) + 2
+WEEKLY_SEARCH_LIMIT = len(CITY_NAMES) * WEEKLY_LANES
 ROTATION_START = date(2026, 1, 5)
 VIETNAM = ZoneInfo("Asia/Ho_Chi_Minh")
 
 
 def weekly_searches(*, as_of: date) -> list[Search]:
-    """Rotate one theme per city and category and refresh both Plan source types."""
+    """Rotate queue priority so limited quota reaches every category and city."""
     catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
     themes = catalog["themes"] + catalog["proposed_themes"]
     rotation = (as_of - ROTATION_START).days // 7
-    searches = plan_searches()
+    cycle, first_lane = divmod(rotation, WEEKLY_LANES)
+    # A lane advances one theme each time it comes back to the front.
+    theme_index = first_lane + cycle
+    cities = list(CITY_NAMES)
+    first_city = theme_index % len(cities)
+    ordered_cities = cities[first_city:] + cities[:first_city]
+    lanes = plan_searches(ordered_cities)
     for category in CATEGORIES:
-        for city, name in CITY_NAMES.items():
-            options = [
-                item
-                for item in themes
-                if item["category"] == category and city in item["cities"]
+        lanes.append(
+            [
+                theme_search(themes, city=city, category=category, index=theme_index)
+                for city in ordered_cities
             ]
-            if not options:
-                raise ValueError(f"Search catalog has no theme for {city}/{category}.")
-            item = options[rotation % len(options)]
-            title = item["vi"].removeprefix("Top 10 ")
-            searches.append(Search(city, item["id"], f"{name} {title} địa chỉ"))
-    return searches
+        )
+    prioritized = lanes[first_lane:] + lanes[:first_lane]
+    return [search for lane in prioritized for search in lane]
 
 
-def plan_searches() -> list[Search]:
+def theme_search(
+    themes: list[dict[str, str | list[str]]], *, city: str, category: str, index: int
+) -> Search:
+    """Select a city-specific catalog theme for a single search lane."""
+    options = [
+        item
+        for item in themes
+        if item["category"] == category and city in item["cities"]
+    ]
+    if not options:
+        raise ValueError(f"Search catalog has no theme for {city}/{category}.")
+    item = options[index % len(options)]
+    title, theme_id = item["vi"], item["id"]
+    if not isinstance(title, str) or not isinstance(theme_id, str):
+        raise TypeError(f"Search catalog has an invalid theme for {city}/{category}.")
+    return Search(
+        city, theme_id, f"{CITY_NAMES[city]} {title.removeprefix('Top 10 ')} địa chỉ"
+    )
+
+
+def plan_searches(cities: list[str]) -> list[list[Search]]:
     """Keep social reels and independent local guides in separate queues."""
     social_searches = []
     web_searches = []
-    for city, name in CITY_NAMES.items():
-        local = f"đi đâu một ngày {name} đi chơi bạn bè quán local"
+    for city in cities:
+        local = f"đi đâu một ngày {CITY_NAMES[city]} đi chơi bạn bè quán local"
         social = f"{local} (site:tiktok.com OR site:instagram.com)"
         social_searches.append(Search(city, "plans-social", social))
         web_searches.append(Search(city, "plans-web", local))
-    return social_searches + web_searches
+    return [social_searches, web_searches]
 
 
 def collect(path: Path, *, as_of: date, reserve: int, execute: bool) -> None:
@@ -88,7 +111,7 @@ def main() -> None:
         collect(
             args.output, as_of=args.as_of, reserve=args.reserve, execute=args.execute
         )
-    except (OSError, ProviderDisabled, ValueError) as error:
+    except (OSError, ProviderDisabled, TypeError, ValueError) as error:
         parser.exit(
             2,
             f"Discover source collection stopped ({error}). Review the receipt before retrying.\n",
