@@ -44,6 +44,8 @@ class StopTiming:
     travel_minutes: int
     travel_source: str | None = None
     day_offset: int = 0
+    activity_type: str = ""
+    note: str = ""
 
 
 @dataclass(frozen=True)
@@ -57,6 +59,8 @@ class Edition:
     route_source: str | None = None
     title: str | None = None
     timings: tuple[StopTiming, ...] = ()
+    subtitle: str = ""
+    area: str = ""
 
 
 def public_https(value: str) -> bool:
@@ -98,6 +102,7 @@ def check_plan_timing(edition: Edition) -> None:
             or type(timing.day_offset) is not int or not 0 <= timing.day_offset <= 1
             or type(timing.visit_minutes) is not int or not 1 <= timing.visit_minutes <= 360
             or type(timing.travel_minutes) is not int or not 0 <= timing.travel_minutes <= 180
+            or not isinstance(timing.activity_type, str) or not isinstance(timing.note, str)
         ):
             raise ValueError(f"{edition.key} has an invalid stop timetable.")
         hours, minutes = map(int, timing.arrival.split(":"))

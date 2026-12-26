@@ -96,3 +96,8 @@ that overlap a previous visit or its travel time. The database rehearsal
 rejects missing or placeholder coordinates and checks that the branch order
 is visible. Source reviewers still confirm operating hours, access and the
 chosen transportation mode before approval.
+
+A Plan edition can carry its reviewed `subtitle` and `area`. Each timetable
+entry can carry the stop's `activity_type` and `note`. The rehearsal writes
+these fields and checks the stop metadata in order before rolling back, so
+the preview does not lose the text and categories shown in the app.

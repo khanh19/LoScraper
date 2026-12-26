@@ -97,19 +97,22 @@ def stage_edition(db: Connection, *, edition: Edition, digest: str, themes: dict
         raise ValueError(f"{slug} contains duplicate branch aliases.")
     if not theme:
         check_plan_coordinates(places)
+        if not isinstance(edition.subtitle, str) or not isinstance(edition.area, str):
+            raise ValueError(f"{edition.key} has invalid Plan display metadata.")
     row = db.execute(
-        """INSERT INTO public.place_lists (city_id, slug, title, list_type, category, visibility, source_hash)
-           VALUES (%s, %s, %s, %s, %s, 'public', %s) RETURNING id""",
-        (city[0], slug, title, "curated" if theme else "user_plan", category, digest),
+        """INSERT INTO public.place_lists (city_id, slug, title, list_type, category, subtitle, area, visibility, source_hash)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, 'public', %s) RETURNING id""",
+        (city[0], slug, title, "curated" if theme else "user_plan", category, edition.subtitle, edition.area, digest),
     ).fetchone()
     if row is None:
         raise ValueError("Expected a staged list identifier.")
     for order, (place_id, name, _, _) in enumerate(places, 1):
-        time_label = edition.timings[order - 1].arrival if not theme else ""
+        timing = edition.timings[order - 1] if not theme else None
+        display = (timing.arrival, timing.activity_type, timing.note) if timing else ("", "", "")
         db.execute(
-            """INSERT INTO public.place_list_entries (list_id, place_id, seed_name, stop_order, time_label)
-               VALUES (%s, %s, %s, %s, %s)""",
-            (row[0], place_id, f"{order}. {name}", order, time_label),
+            """INSERT INTO public.place_list_entries (list_id, place_id, seed_name, stop_order, time_label, activity_type, note)
+               VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+            (row[0], place_id, f"{order}. {name}", order, *display),
         )
     db.execute(
         """INSERT INTO public.discovery_editorial_lists (list_id, theme_key, reviewed_at, source_url)
@@ -123,6 +126,14 @@ def stage_edition(db: Connection, *, edition: Edition, digest: str, themes: dict
     ).fetchall()
     if [r[0] for r in visible] != [place[0] for place in places]:
         raise ValueError(f"{slug} failed the editorial read contract.")
+    if not theme:
+        display_rows = db.execute(
+            """SELECT time_label, activity_type, note FROM public.place_list_entries
+               WHERE list_id = %s ORDER BY stop_order""",
+            (row[0],),
+        ).fetchall()
+        if display_rows != [(t.arrival, t.activity_type, t.note) for t in edition.timings]:
+            raise ValueError(f"{slug} failed to preserve the Plan stop details.")
     return slug
 
 
