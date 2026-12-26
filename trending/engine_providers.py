@@ -5,6 +5,7 @@ import os
 import re
 from collections.abc import Callable
 from datetime import timedelta
+from decimal import Decimal
 from urllib.parse import urlsplit, parse_qs
 
 import requests
@@ -203,6 +204,16 @@ class YouTube:
         return self.videos(ids,city,now)
 
 
+def apify_cost_micros(amount: object) -> int | None:
+    """Preserve the reservation when Apify does not return a usable charge."""
+    if not isinstance(amount, (int, float)) or isinstance(amount, bool):
+        return None
+    dollars = Decimal(str(amount))
+    if not dollars.is_finite() or dollars < 0:
+        return None
+    return math.ceil(dollars * 1_000_000)
+
+
 class ApifyTikTok:
     def __init__(self,ledger,request=provider_request):self.ledger,self.request=ledger,request
 
@@ -244,9 +255,18 @@ class ApifyTikTok:
             return [{**r,'_source_verified_at':job['created_at'].isoformat()} for r in job['result']]
         if job['status']!='submitted':raise ProviderDisabled('apify_submission_already_reserved')
         data=self.request('GET','https://api.apify.com/v2/actor-runs/'+job['provider_job_id'],headers=headers).get('data',{})
-        if data.get('status') in {'FAILED','ABORTED','TIMED-OUT'}:
-            self.ledger.update(job['id'],'failed');raise ProviderDisabled('apify_job_failed')
-        if data.get('status')!='SUCCEEDED':raise ProviderDisabled('apify_job_pending')
+        status = data.get('status')
+        if status not in {'SUCCEEDED', 'FAILED', 'ABORTED', 'TIMED-OUT'}:
+            raise ProviderDisabled('apify_job_pending')
+        dollars = data.get('usageTotalUsd')
+        actual = apify_cost_micros(dollars)
+        ledger_status = 'submitted' if status == 'SUCCEEDED' else 'failed'
+        usage = {'usageTotalUsd': dollars} if actual is not None else None
+        self.ledger.update(job['id'], ledger_status, actual=actual, usage=usage)
+        if actual is not None and actual > job['reserved_usd_micros']:
+            raise ProviderDisabled('cost_exceeded_reservation')
+        if status != 'SUCCEEDED':
+            raise ProviderDisabled('apify_job_failed')
         dataset=data.get('defaultDatasetId','')
         if not re.fullmatch(r'[A-Za-z0-9]+',dataset):raise ProviderDisabled('invalid_apify_dataset')
         rows=self.request('GET',f'https://api.apify.com/v2/datasets/{dataset}/items',headers=headers,params={'limit':30,'clean':'true'})
@@ -263,7 +283,7 @@ class ApifyTikTok:
                 'play_count':row.get('playCount'),'collect_count':row.get('collectCount'),
                 'is_ad':row.get('isAd'),'is_sponsored':row.get('isSponsored'),
                 'digg_count':row.get('diggCount'),'share_count':row.get('shareCount'),'comment_count':row.get('commentCount')})
-        self.ledger.update(job['id'],'complete',result=out,usage={'usageTotalUsd':data.get('usageTotalUsd')})
+        self.ledger.update(job['id'], 'complete', result=out)
         return out
 
 

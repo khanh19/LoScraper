@@ -90,7 +90,9 @@ requests retain their reservations.
 Generate a read-only budget receipt for the weekly approval packet from the
 same ledger. Amounts are integer USD microdollars. Committed amounts include
 unresolved reservations and the larger of actual and reserved amounts per
-request. Estimated charges come from the provider receipts.
+request. Estimated charges come from the provider receipts. A terminal Apify run records
+any reported charge before checking its result dataset. Missing charges
+leave the original reservation in place.
 
 ```sh
 python -m trending.live_discovery_budget --output /private/path/discover-budget.json

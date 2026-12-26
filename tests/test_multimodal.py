@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import Mock,patch
 
 from trending.__main__ import load_env_files
-from trending.engine_providers import OpenAI,YouTube,ApifyTikTok,lead_platform,EXTRACTOR
+from trending.engine_providers import OpenAI,YouTube,ApifyTikTok,apify_cost_micros,lead_platform,EXTRACTOR
 from trending.engine_store import digest
 from trending.multimodal import normalize_record,validate_extraction,judge_reasons,process,similar_candidates,CHECKS,candidate_from_evidence
 from trending.media import permitted,transcribe
@@ -141,6 +141,35 @@ class ProviderTests(unittest.TestCase):
         with patch.dict(os.environ,{'APIFY_API_KEY':'test'}):
             with self.assertRaises(ProviderDisabled):ApifyTikTok(FakeLedger(),request).discover('q','hanoi',NOW)
         self.assertTrue(all(c.args[0]=='GET' for c in request.call_args_list))
+
+    def test_apify_records_terminal_charges_before_reading_results(self) -> None:
+        """Paid usage survives failed or unreadable datasets and cannot bypass the cap."""
+        for status, amount, expected_micros, error in (
+            ("FAILED", 0.0150001, 15_001, "apify_job_failed"),
+            ("SUCCEEDED", 1.01, 1_010_000, "cost_exceeded_reservation"),
+            ("SUCCEEDED", 0.125, 125_000, "invalid_apify_dataset"),
+        ):
+            with self.subTest(status=status, amount=amount):
+                ledger = FakeLedger()
+                inputs = {
+                    "searchQueries": ["q"], "resultsPerPage": 10, "searchSection": "/video",
+                    "shouldDownloadVideos": False, "shouldDownloadCovers": False,
+                    "shouldDownloadSlideshowImages": False,
+                }
+                row, _ = ledger.reserve("apify", "tiktok_search", inputs, 1_000_000)
+                ledger.update(row["id"], "submitted", provider_job_id="known")
+                request = Mock(return_value={"data": {"status": status, "usageTotalUsd": amount}})
+                with patch.dict(os.environ, {"APIFY_API_KEY": "test"}):
+                    with self.assertRaisesRegex(ProviderDisabled, error):
+                        ApifyTikTok(ledger, request).discover("q", "hanoi", NOW)
+                self.assertEqual(ledger.get(row["id"])["actual"], expected_micros)
+                self.assertEqual(request.call_count, 1)
+
+    def test_unavailable_apify_charge_does_not_release_reservation(self) -> None:
+        """Missing or malformed billing values must never be treated as paid zero."""
+        for amount in (None, True, "-7", float("inf"), float("nan"), -1):
+            with self.subTest(amount=amount):
+                self.assertIsNone(apify_cost_micros(amount))
 
     def test_manual_import_requires_human_receipt(self):
         from trending.publish_reviewed import import_reviewed
