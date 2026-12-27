@@ -98,12 +98,28 @@ jobs:
           name: discover-workbook-receipts
           path: workbook
       - uses: actions/download-artifact@v4
-        if: vars.DISCOVER_REVIEW_EVIDENCE_RUN != ''
+        if: vars.DISCOVER_REVIEW_FILE_ID == '' && vars.DISCOVER_REVIEW_EVIDENCE_RUN != ''
         with:
           name: discover-reviewed-evidence
           run-id: ${{ vars.DISCOVER_REVIEW_EVIDENCE_RUN }}
           github-token: ${{ github.token }}
           path: evidence
+      - id: drive
+        if: vars.DISCOVER_REVIEW_FILE_ID != ''
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.DISCOVER_SHEETS_PROVIDER }}
+          service_account: ${{ vars.DISCOVER_SHEETS_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/drive.readonly
+          create_credentials_file: false
+      - name: Read the private reviewed evidence
+        if: vars.DISCOVER_REVIEW_FILE_ID != ''
+        env:
+          DISCOVER_DRIVE_TOKEN: ${{ steps.drive.outputs.access_token }}
+          REVIEW_FILE_ID: ${{ vars.DISCOVER_REVIEW_FILE_ID }}
+          REVIEW_SHA256: ${{ vars.DISCOVER_REVIEW_BUNDLE_SHA256 }}
+        run: python -m trending.live_discovery_evidence_bundle drive "$REVIEW_FILE_ID" evidence --sha256 "$REVIEW_SHA256"
       - id: sheets
         uses: google-github-actions/auth@v3
         with:
@@ -118,6 +134,7 @@ jobs:
           DISCOVER_SHEET_TOKEN: ${{ steps.sheets.outputs.access_token }}
           WORKBOOK_RUN: ${{ github.run_id }}
           DISCOVER_PHOTO_HOSTS: ${{ vars.DISCOVER_PHOTO_HOSTS }}
+          PRIVATE_BUNDLE: ${{ vars.DISCOVER_REVIEW_FILE_ID != '' }}
         run: |
           python -m trending.live_discovery_sheets sync workbook \
             --manifest workbook/source-checks/manifest.jsonl --run-key "$WORKBOOK_RUN" \
@@ -127,11 +144,16 @@ jobs:
             while IFS= read -r host; do
               if [[ -n "$host" ]]; then hosts+=(--allow-host "$host"); fi
             done <<< "$DISCOVER_PHOTO_HOSTS"
-            python -m trending.live_discovery_sheets_review evidence/venue-decisions.json "${hosts[@]}" \
-              --day "$(cat workbook/checked-date.txt)" --output workbook/reviewed-venue-evidence.json
+            review_log=/dev/stdout
+            if [[ "$PRIVATE_BUNDLE" == "true" ]]; then review_log=workbook/branch-review.log; fi
+            if ! python -m trending.live_discovery_sheets_review evidence/venue-decisions.json "${hosts[@]}" \
+              --day "$(cat workbook/checked-date.txt)" --output workbook/reviewed-venue-evidence.json >"$review_log" 2>&1; then
+              echo 'The reviewed venue decisions did not sync. Reproduce the check with the pinned bundle.' >&2
+              exit 1
+            fi
           fi
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && vars.DISCOVER_REVIEW_FILE_ID == ''
         with:
           name: discover-review-intake
           path: |
@@ -140,12 +162,15 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
   review:
-    if: github.ref == 'refs/heads/main' && vars.DISCOVER_SHEETS_ENABLED == 'true' && vars.DISCOVER_REVIEW_EVIDENCE_RUN != ''
+    if: >-
+      github.ref == 'refs/heads/main' && vars.DISCOVER_SHEETS_ENABLED == 'true' &&
+      (vars.DISCOVER_REVIEW_FILE_ID != '' || vars.DISCOVER_REVIEW_EVIDENCE_RUN != '')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       actions: read
       contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -155,26 +180,72 @@ jobs:
           python-version: '3.12'
       - run: pip install -r requirements.txt
       - uses: actions/download-artifact@v4
+        if: vars.DISCOVER_REVIEW_FILE_ID == ''
         with:
           name: discover-reviewed-evidence
           run-id: ${{ vars.DISCOVER_REVIEW_EVIDENCE_RUN }}
           github-token: ${{ github.token }}
           path: evidence
+      - id: drive
+        if: vars.DISCOVER_REVIEW_FILE_ID != ''
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.DISCOVER_SHEETS_PROVIDER }}
+          service_account: ${{ vars.DISCOVER_SHEETS_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/drive.readonly
+          create_credentials_file: false
+      - name: Read the private reviewed evidence
+        if: vars.DISCOVER_REVIEW_FILE_ID != ''
+        env:
+          DISCOVER_DRIVE_TOKEN: ${{ steps.drive.outputs.access_token }}
+          REVIEW_FILE_ID: ${{ vars.DISCOVER_REVIEW_FILE_ID }}
+          REVIEW_SHA256: ${{ vars.DISCOVER_REVIEW_BUNDLE_SHA256 }}
+        run: python -m trending.live_discovery_evidence_bundle drive "$REVIEW_FILE_ID" evidence --sha256 "$REVIEW_SHA256"
       - name: Assemble a review-only batch and audit current photos
         env:
           DISCOVER_PHOTO_HOSTS: ${{ vars.DISCOVER_PHOTO_HOSTS }}
           DISCOVER_APPROVED_BATCH_SHA256: ${{ vars.DISCOVER_APPROVED_BATCH_SHA256 }}
-        run: bash scripts/review_discover_cycle.sh evidence review
+          PRIVATE_BUNDLE: ${{ vars.DISCOVER_REVIEW_FILE_ID != '' }}
+        run: |
+          if [[ "$PRIVATE_BUNDLE" == "true" ]]; then
+            mkdir -p review
+            if ! bash scripts/review_discover_cycle.sh evidence review >review/worker.log 2>&1; then
+              echo 'The private evidence review did not pass. Check the receipt and reproduce with the pinned bundle.' >&2
+              exit 1
+            fi
+          else
+            bash scripts/review_discover_cycle.sh evidence review
+          fi
       - name: Find photo originals for held branches
         if: always() && hashFiles('evidence/venue-decisions.json') != ''
+        env:
+          PRIVATE_BUNDLE: ${{ vars.DISCOVER_REVIEW_FILE_ID != '' }}
         run: |
           mkdir -p review
-          python -m trending.live_discovery_photo_leads evidence/venue-decisions.json \
-            --day "$(TZ=Asia/Ho_Chi_Minh date +%F)" --output review/photo-leads.json
+          photo_log=/dev/stdout
+          if [[ "$PRIVATE_BUNDLE" == "true" ]]; then photo_log=review/photo-leads.log; fi
+          if ! python -m trending.live_discovery_photo_leads evidence/venue-decisions.json \
+            --day "$(TZ=Asia/Ho_Chi_Minh date +%F)" --output review/photo-leads.json >"$photo_log" 2>&1; then
+            echo 'The photo-lead check did not finish. Reproduce it with the pinned evidence bundle.' >&2
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && vars.DISCOVER_REVIEW_FILE_ID == ''
         with:
           name: discover-weekly-review
           path: review/
           if-no-files-found: warn
+          retention-days: 14
+      - name: Record the private review result
+        if: always() && vars.DISCOVER_REVIEW_FILE_ID != ''
+        env:
+          REVIEW_SHA256: ${{ vars.DISCOVER_REVIEW_BUNDLE_SHA256 }}
+        run: python -m trending.live_discovery_evidence_bundle receipt review private-review-receipt.json --sha256 "$REVIEW_SHA256"
+      - uses: actions/upload-artifact@v4
+        if: always() && vars.DISCOVER_REVIEW_FILE_ID != ''
+        with:
+          name: discover-private-review-receipt
+          path: private-review-receipt.json
+          if-no-files-found: error
           retention-days: 14

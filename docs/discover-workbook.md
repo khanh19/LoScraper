@@ -14,9 +14,9 @@ under a single writer and leave the city tabs available for manual curation.
 The job checks destination grid capacity before writing. It extends rows or
 columns only in Results and Runs, leaving the city tabs and Human Curated
 available for manual entries.
-The sync saves `discover-review-intake` with stable result IDs, original row
-IDs, source links, check dates, and reasons for holds. It pins the source
-manifest's digest. Use that review queue to record exact branch and licensing
+The sync records stable result IDs, original row IDs, source links, check dates,
+and reasons for holds. It pins the source manifest digest. Without a private
+bundle, these records are also available as `discover-review-intake`. Use that review queue to record exact branch and licensing
 decisions before feeding candidates into the weekly batch compiler.
 
 ## Enable the job
@@ -64,8 +64,7 @@ identity, photo rights and publication approval still require their own evidence
 
 ## Assemble the weekly review
 
-Set `DISCOVER_REVIEW_EVIDENCE_RUN` to the same-repository GitHub Actions run
-whose immutable `discover-reviewed-evidence` artifact contains:
+The review reads a directory containing:
 
 - `themes/<city>__<theme>.json` with reviewed candidates for each city and theme.
 - `plans.json` with reviewed Plans, and `photo-holds.json` with current holds.
@@ -81,12 +80,36 @@ whose immutable `discover-reviewed-evidence` artifact contains:
   evidence. Photo fields can be omitted for a hold. Once verified, write the
   same branch and theme ID so the existing result row is updated.
 
+Pack the reviewed directory and save the digest printed by the command:
+
+```bash
+python -m trending.live_discovery_evidence_bundle pack reviewed-evidence weekly-reviewed-evidence.zip
+```
+
+Upload a new ZIP to a restricted Drive location for each batch and give
+`DISCOVER_SHEETS_SERVICE_ACCOUNT` Reader access to that file. Enable the Google
+Drive API in the workload identity project. Set `DISCOVER_REVIEW_FILE_ID` to
+the Drive file ID and `DISCOVER_REVIEW_BUNDLE_SHA256` to the exact ZIP digest.
+GitHub Actions uses a short-lived, read-only Drive token restricted by the
+file's permissions. Intake checks the ZIP digest, the allowed filenames, and
+the bytes of each included photo before assembling a review. `unpack` accepts
+a saved ZIP, a new output directory, and `--sha256` to reproduce intake locally.
+
+In private mode, reviewed workbook outcomes go to the Results tab and GitHub
+publishes only `discover-private-review-receipt` with digests and aggregate
+counts for the batch. Inspect the restricted ZIP and rerun the review locally
+for the full evidence or failure details. For evidence already suitable for
+public access, the alternative is `DISCOVER_REVIEW_EVIDENCE_RUN`, a
+same-repository Actions run with a `discover-reviewed-evidence` artifact.
+The Drive file takes precedence when both inputs are configured.
+
 The weekly review also looks for original photo pages for up to six held
 branches using public Flickr and Wikimedia Commons search. Branches shared
 across several themes share the same searches. Each provider tries the full
 branch address first, then the venue name and city when that returns no hits.
 The queue rotates weekly across the three cities, and a provider failure
-defers its remaining requests. See `photo-leads.json` in `discover-weekly-review`.
+defers its remaining requests. The local review command writes `photo-leads.json`. The legacy public
+artifact includes it in `discover-weekly-review`.
 The links still need exact-branch identification, a file-level reuse grant,
 attribution and a live image check before they can enter an approved batch.
 
