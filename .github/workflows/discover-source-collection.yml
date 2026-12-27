@@ -43,7 +43,7 @@ jobs:
         run: |
           args=(--output discover-source-leads.jsonl)
           if [[ "$FETCH_ENABLED" == "true" ]]; then
-            args+=(--execute)
+            args+=(--execute --news-fallback)
           fi
           if [[ -n "$TARGET_CITY" || -n "$TARGET_THEME" ]]; then
             args+=(--city "$TARGET_CITY" --theme "$TARGET_THEME")

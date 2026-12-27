@@ -19,6 +19,7 @@ from trending.live_discovery_review import (
     ThemeRanking,
     ThemeVenueCheck,
     VenueEvidence,
+    photo_matches_source,
     public_https,
     review_batch,
 )
@@ -68,6 +69,106 @@ class LiveDiscoveryReviewTests(unittest.TestCase):
         report = review_batch(json.dumps([asdict(self.theme())]).encode())
         self.assertEqual(report["status"], "requires_human_evidence_review")
         self.assertEqual(report["editions"], 1)
+
+    def test_photo_requires_commercial_reuse_and_a_commons_record_for_public_domain(self) -> None:
+        edition = self.theme()
+        venue = edition.venues[0]
+        mark = "https://creativecommons.org/publicdomain/mark/1.0/"
+        for denied in (
+            "https://example.org/all-rights-reserved",
+            "https://creativecommons.org/licenses/by-nc/4.0/",
+            "https://creativecommons.org/licenses/by-nd/4.0/",
+            mark,
+        ):
+            with self.subTest(license=denied), self.assertRaisesRegex(
+                ValueError, "commercial reuse license"
+            ):
+                edition.venues[0] = replace(venue, photo_license=denied)
+                review_batch(json.dumps([asdict(edition)]).encode())
+
+        edition.venues[0] = replace(
+            venue,
+            photo_license=mark,
+            photo_source="https://commons.wikimedia.org/wiki/File:Venue.jpg",
+            photo_url="https://upload.wikimedia.org/wikipedia/commons/3/31/Venue.jpg",
+        )
+        self.assertEqual(review_batch(json.dumps([asdict(edition)]).encode())["editions"], 1)
+
+    def test_commons_license_source_must_identify_the_displayed_photo(self) -> None:
+        edition = self.theme()
+        venue = replace(
+            edition.venues[0],
+            photo_source="https://commons.wikimedia.org/wiki/File:V%C3%A9rified%20venue.jpg",
+            photo_url=(
+                "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/12/"
+                "V%C3%A9rified_venue.jpg/960px-V%C3%A9rified_venue.jpg"
+            ),
+        )
+        edition.venues[0] = venue
+        self.assertEqual(
+            review_batch(json.dumps([asdict(edition)]).encode())["editions"], 1
+        )
+
+        edition.venues[0] = replace(
+            venue,
+            photo_source="https://commons.wikimedia.org/wiki/File:Other_venue.jpg",
+        )
+        with self.assertRaisesRegex(
+            ValueError, "photo URL does not match its source file"
+        ):
+            review_batch(json.dumps([asdict(edition)]).encode())
+
+    def test_flickr_source_must_identify_the_displayed_photo_or_its_commons_import(
+        self,
+    ) -> None:
+        venue = replace(
+            self.theme().venues[0],
+            photo_url="https://live.staticflickr.com/7372/12502775644_abcdef_b.jpg",
+        )
+        for source, matches in (
+            ("https://www.flickr.com/photos/example/12502775644/", True),
+            ("https://commons.wikimedia.org/wiki/File:Venue_(12502775644).jpg", True),
+            ("https://www.flickr.com/photos/example/12502775645/", False),
+            ("https://commons.wikimedia.org/wiki/File:Venue_(12502775645).jpg", False),
+            ("https://example.org/unrelated-license", False),
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(
+                    photo_matches_source(replace(venue, photo_source=source)), matches
+                )
+
+    def test_youtube_still_preserves_the_reviewed_original_video(self) -> None:
+        edition = self.theme()
+        venue = replace(
+            edition.venues[0],
+            photo_url="https://i.ytimg.com/vi/Exact123_45/hq1.jpg",
+        )
+        for source in (
+            "https://www.youtube.com/watch?v=Exact123_45&t=60s",
+            "https://www.youtube.com/shorts/Exact123_45",
+            "https://youtu.be/Exact123_45?si=share",
+        ):
+            with self.subTest(source=source):
+                edition.venues[0] = replace(venue, photo_source=source)
+                self.assertEqual(review_batch(json.dumps([asdict(edition)]).encode())["editions"], 1)
+
+        for source in (
+            "https://www.youtube.com/watch?v=Other123_45",
+            "https://www.youtube.com/watch?v=Exact123_45&v=Other123_45",
+            "https://www.youtube.com.example.org/watch?v=Exact123_45",
+        ):
+            with self.subTest(source=source):
+                edition.venues[0] = replace(venue, photo_source=source)
+                with self.assertRaisesRegex(ValueError, "photo URL does not match its source file"):
+                    review_batch(json.dumps([asdict(edition)]).encode())
+
+        edition.venues[0] = replace(
+            venue,
+            photo_source="https://www.youtube.com/watch?v=Exact123_45",
+            photo_url="https://example.org/unrelated.jpg",
+        )
+        with self.assertRaisesRegex(ValueError, "photo URL does not match its source file"):
+            review_batch(json.dumps([asdict(edition)]).encode())
 
     def test_ranked_batch_rejects_missing_mismatched_or_stale_evidence(self) -> None:
         today = date(2026, 12, 26)
@@ -150,5 +251,5 @@ class LiveDiscoveryReviewTests(unittest.TestCase):
     @staticmethod
     def theme() -> Edition:
         url = "https://example.org/source"
-        venues = [VenueEvidence(f"venue-{i}", "hanoi", url, url, url, url, url, "a" * 64) for i in range(10)]
+        venues = [VenueEvidence(f"venue-{i}", "hanoi", url, url, url, "https://creativecommons.org/licenses/by/4.0/", url, "a" * 64) for i in range(10)]
         return Edition("theme", "restaurants-1", "hanoi", venues)

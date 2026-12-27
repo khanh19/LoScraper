@@ -6,7 +6,7 @@ import argparse
 import hashlib
 import json
 import os
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -14,6 +14,7 @@ import psycopg
 from psycopg import Connection
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
+from trending.live_discovery_photo_audit import verify_live_photo_receipt
 from trending.live_discovery_photo_holds import check_photo_holds, read_photo_holds
 from trending.live_discovery_rehearse import (
     active_city_id,
@@ -122,7 +123,7 @@ def verify_preview_role(db: Connection) -> None:
 
 def _catalog() -> dict[str, dict[str, str]]:
     catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
-    return {entry["id"]: entry for entry in catalog["themes"] + catalog["proposed_themes"]}
+    return {entry["id"]: entry for entry in catalog["themes"]}
 
 
 def missing_preview_write_grants(db: Connection) -> list[str]:
@@ -286,6 +287,7 @@ def main() -> None:
     parser.add_argument("--reviewed-sha256", required=True)
     parser.add_argument("--photo-dir", type=Path)
     parser.add_argument("--photo-holds", type=Path)
+    parser.add_argument("--live-photo-report", type=Path)
     args = parser.parse_args()
     withdraw = args.operation == "withdraw"
     inspect = args.operation == "inspect"
@@ -302,6 +304,15 @@ def main() -> None:
             review_batch(payload, photo_directory=args.photo_dir, as_of=review_day, require_theme_ranking=True)
             for edition in editions:
                 plan_audience_expiry(edition, as_of=review_day)
+        if args.operation == "publish":
+            if args.live_photo_report is None:
+                raise ValueError("Publishing requires a current --live-photo-report.")
+            verify_live_photo_receipt(
+                args.live_photo_report.read_bytes(),
+                editions=editions,
+                expected_digest=args.reviewed_sha256,
+                now=datetime.now(UTC),
+            )
         expected_target = os.environ["LO_DISCOVERY_PREVIEW_TARGET_SHA256"]
         validate_expected_target(expected_target)
         if os.environ.get("PGSERVICE"):

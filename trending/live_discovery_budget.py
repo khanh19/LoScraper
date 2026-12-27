@@ -17,6 +17,7 @@ from trending.engine_store import (
     LIVE_DISCOVERY_CAMPAIGN,
     LIVE_DISCOVERY_OPENAI_CAP,
     LIVE_DISCOVERY_TOTAL_CAP,
+    LIVE_DISCOVERY_WEB_SEARCH_LIMIT,
 )
 from trending.store import local_database_connection
 
@@ -43,6 +44,9 @@ class BudgetReceipt:
     openai_limit_usd_micros: int
     rollout_committed_usd_micros: int
     openai_committed_usd_micros: int
+    openai_web_search_limit: int
+    openai_web_search_requests: int
+    openai_web_search_remaining: int
     has_accounting_overrun: bool
     providers: tuple[ProviderBudget, ...]
 
@@ -56,12 +60,17 @@ def read_budget(db: psycopg.Connection[DictRow]) -> BudgetReceipt:
         providers = provider_balances(db)
         row = db.execute(
             """SELECT EXISTS (
-                   SELECT 1 FROM discovery_engine_requests
-                   WHERE actual_usd_micros > reserved_usd_micros
-               ) AS has_overrun"""
+                       SELECT 1 FROM discovery_engine_requests
+                       WHERE actual_usd_micros > reserved_usd_micros
+                   ) AS has_overrun,
+                   (SELECT count(*) FROM discovery_engine_requests
+                    WHERE campaign = %s AND provider = 'openai' AND operation = 'web_search'
+                   ) AS web_search_requests""",
+            (LIVE_DISCOVERY_CAMPAIGN,),
         ).fetchone()
         if row is None:
-            raise ValueError("The accounting overrun check produced no result.")
+            raise ValueError("The accounting snapshot produced no result.")
+    search_requests = int(row["web_search_requests"])
     return BudgetReceipt(
         campaign=LIVE_DISCOVERY_CAMPAIGN,
         checked_at=datetime.now(UTC).isoformat(),
@@ -73,6 +82,9 @@ def read_budget(db: psycopg.Connection[DictRow]) -> BudgetReceipt:
         openai_committed_usd_micros=sum(
             item.committed_usd_micros for item in providers if item.provider == "openai"
         ),
+        openai_web_search_limit=LIVE_DISCOVERY_WEB_SEARCH_LIMIT,
+        openai_web_search_requests=search_requests,
+        openai_web_search_remaining=max(0, LIVE_DISCOVERY_WEB_SEARCH_LIMIT - search_requests),
         has_accounting_overrun=row["has_overrun"],
         providers=providers,
     )

@@ -46,9 +46,13 @@ def license_url(value: str) -> str | None:
     parts = urlsplit(value)
     path = parts.path.rstrip("/").removesuffix("/legalcode")
     last = path.rsplit("/", 1)[-1]
-    if last.startswith("deed"):
+    if last == "deed" or last.startswith("deed."):
         path = path.rsplit("/", 1)[0]
-    if parts.hostname != "creativecommons.org" or path not in OPEN_LICENSES:
+    if (
+        parts.scheme not in {"http", "https"}
+        or parts.netloc != "creativecommons.org"
+        or path not in OPEN_LICENSES
+    ):
         return None
     return f"https://creativecommons.org{path}/"
 
@@ -68,6 +72,16 @@ def reviewed_thumbnail(original: str) -> str:
     return f"https://{THUMB_HOST}/wikipedia/commons/thumb/{'/'.join(file[3:])}/{PHOTO_WIDTH}px-{file[-1]}"
 
 
+def commercial_grants(soup: BeautifulSoup, *, source: str) -> list[str]:
+    """Read commercial licenses from the file's own license boxes."""
+    grants = []
+    for tag in soup.select(".licensetpl a[href]"):
+        href = tag.get("href")
+        if isinstance(href, str) and (allowed := license_url(urljoin(source, href))):
+            grants.append(allowed)
+    return grants
+
+
 def read_file(soup: BeautifulSoup, *, source: str) -> CommonsFile:
     """Read structured file credit and explicit reuse license from the file page."""
     original = soup.select_one(".fullImageLink a[href]")
@@ -75,11 +89,7 @@ def read_file(soup: BeautifulSoup, *, source: str) -> CommonsFile:
     description = soup.select_one("#fileinfotpl_desc + td")
     if original is None or creator is None:
         raise ValueError("Commons file lacks an original image or creator credit.")
-    licenses = []
-    for tag in soup.select(".licensetpl a[href]"):
-        href = tag.get("href")
-        if isinstance(href, str) and (allowed := license_url(urljoin(source, href))):
-            licenses.append(allowed)
+    licenses = commercial_grants(soup, source=source)
     href = original.get("href")
     name = creator.get_text(" ", strip=True)
     if not isinstance(href, str) or not name or not licenses:
@@ -95,8 +105,8 @@ def read_file(soup: BeautifulSoup, *, source: str) -> CommonsFile:
     )
 
 
-def fetch_photo(url: str) -> bytes:
-    """Read bounded image bytes from the reviewed Wikimedia thumbnail host."""
+def fetch_photo(url: str, *, byte_limit: int = BYTE_LIMIT) -> bytes:
+    """Read bounded bytes from the caller's reviewed URL without following redirects."""
     with requests.get(
         url,
         allow_redirects=False,
@@ -109,7 +119,7 @@ def fetch_photo(url: str) -> bytes:
         photo = bytearray()
         for chunk in response.iter_content(65536):
             photo.extend(chunk)
-            if len(photo) > BYTE_LIMIT:
+            if len(photo) > byte_limit:
                 raise FetchError("photo_too_large")
     return bytes(photo)
 

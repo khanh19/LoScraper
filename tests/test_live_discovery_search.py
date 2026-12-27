@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import unittest
+from datetime import UTC, datetime
 from unittest.mock import Mock, patch
 
-from trending.live_discovery_search import EvidenceSearch, search
+from trending.live_discovery_search import EvidenceSearch, search, tiktok_search
 
 
 class LiveDiscoverySearchTests(unittest.TestCase):
@@ -73,6 +74,24 @@ class LiveDiscoverySearchTests(unittest.TestCase):
         self.assertEqual(receipt["incomplete_details"], {"reason": "max_output_tokens"})
         self.assertEqual(receipt["estimated_actual_usd_micros"], 10_000)
         self.assertEqual(receipt["sources"], [])
+
+    def test_tiktok_receipt_contains_original_leads_without_media(self) -> None:
+        ledger = Mock()
+        now = datetime(2026, 12, 27, tzinfo=UTC)
+        request = EvidenceSearch("danang", "top10", "exact venue and branch")
+        source = "https://www.tiktok.com/@example/video/1000000000000000000"
+        with patch("trending.live_discovery_search.ApifyTikTok") as provider:
+            provider.return_value.discover.return_value = [{
+                "url": source, "description": "A caption", "thumbnail": "https://example.com/cover.jpg",
+            }]
+            receipt = tiktok_search(request, ledger=ledger, limit=6, now=now)
+        provider.assert_called_once_with(ledger)
+        provider.return_value.discover.assert_called_once_with(request.query, "danang", now, targeted_results=6)
+        self.assertEqual(receipt["status"], "unverified_leads")
+        self.assertEqual(receipt["sources"], [{
+            "url": source, "description": "A caption", "date_posted": None, "is_ad": None,
+            "is_sponsored": None, "_source_verified_at": None,
+        }])
 
 
 if __name__ == "__main__":

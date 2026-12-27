@@ -20,7 +20,7 @@ URL = "https://example.org/source"
 
 
 def candidate(identifier: str, *, reviewed_on: str = "2026-12-25", independent: bool = True) -> Candidate:
-    venue = VenueEvidence(identifier, "hanoi", URL, URL, URL, URL, URL, "a" * 64)
+    venue = VenueEvidence(identifier, "hanoi", URL, URL, URL, "https://creativecommons.org/licenses/by/4.0/", URL, "a" * 64)
     return Candidate(venue, reviewed_on, URL, independent, (Mention(URL, "local-creator", "2026-12-21"),))
 
 
@@ -38,7 +38,11 @@ class LiveDiscoveryRankTests(unittest.TestCase):
         rows = [candidate(str(index)) for index in range(9)] + [candidate("old", reviewed_on="2026-11-25")]
         result = rank_theme(rows, city="hanoi", theme="restaurants-1", as_of=TODAY)
         self.assertEqual(result["eligible_count"], 9)
+        self.assertEqual(result["eligible_venue_ids"], [str(index) for index in range(9)])
         self.assertIsNone(result["edition"])
+        self.assertEqual(result["venue_holds"], [{
+            "place_id": "old", "reason": "current_branch_review_and_mention_required",
+        }])
 
     def test_budget_theme_requires_a_current_menu_price_below_the_limit(self) -> None:
         verified = MenuPrice("Bánh mì patê", 30_000, URL, "2026-12-25")
@@ -56,17 +60,24 @@ class LiveDiscoveryRankTests(unittest.TestCase):
                 result = rank_theme(rows + [tenth], city="hanoi", theme="restaurants-6", as_of=TODAY)
                 self.assertEqual(result["eligible_count"], 9)
                 self.assertIsNone(result["edition"])
+                self.assertEqual(result["venue_holds"], [{
+                    "place_id": "tenth", "reason": "valid_current_menu_price_required",
+                }])
         result = rank_theme(
             rows + [replace(candidate("tenth"), menu_price=verified)],
             city="hanoi", theme="restaurants-6", as_of=TODAY,
         )
         self.assertEqual(result["eligible_count"], 10)
-        self.assertIsNotNone(result["edition"])
-        self.assertEqual(result["edition"]["menu_prices"]["tenth"]["amount_vnd"], 30_000)
+        edition = result["edition"]
+        assert isinstance(edition, dict)
+        self.assertEqual(edition["menu_prices"]["tenth"]["amount_vnd"], 30_000)
 
     def test_ranking_is_deterministic_and_prefers_independent_venues(self) -> None:
         rows = [candidate(str(index)) for index in range(10)] + [candidate("chain", independent=False)]
         first = rank_theme(rows, city="hanoi", theme="restaurants-1", as_of=TODAY)
         second = rank_theme(list(reversed(rows)), city="hanoi", theme="restaurants-1", as_of=TODAY)
         self.assertEqual(first, second)
-        self.assertNotIn("chain", {venue["place_id"] for venue in first["edition"]["venues"]})
+        self.assertEqual(first["eligible_venue_ids"], [str(index) for index in range(10)] + ["chain"])
+        edition = first["edition"]
+        assert isinstance(edition, dict)
+        self.assertNotIn("chain", {venue["place_id"] for venue in edition["venues"]})

@@ -1,4 +1,4 @@
-"""Collect cited web leads through LoScraper's shared rollout budget ledger."""
+"""Collect cited web or exact-venue TikTok leads through the shared rollout ledger."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import argparse
 import json
 import os
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 from zoneinfo import ZoneInfo
@@ -14,7 +14,12 @@ from zoneinfo import ZoneInfo
 import psycopg
 
 from trending.engine import local_store
-from trending.engine_providers import EXTRACTOR, OpenAI
+from trending.engine_providers import (
+    APIFY_TIKTOK_MAX_TARGETED_RESULTS,
+    EXTRACTOR,
+    ApifyTikTok,
+    OpenAI,
+)
 from trending.engine_store import EngineStore
 from trending.live_discovery_review import public_https
 from trending.live_discovery_sample import CITY_NAMES
@@ -122,6 +127,10 @@ def main() -> None:
     parser.add_argument("query")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--execute", action="store_true")
+    parser.add_argument(
+        "--tiktok-results", type=int, choices=range(1, APIFY_TIKTOK_MAX_TARGETED_RESULTS + 1),
+        help="Collect this many public TikTok post leads through Apify. Use an exact venue and address in the query.",
+    )
     args = parser.parse_args()
     query = args.query.strip()
     if not 1 <= len(query) <= QUERY_LIMIT:
@@ -130,24 +139,56 @@ def main() -> None:
         print(json.dumps({"city": args.city, "section": args.section, "status": "validated_input"}))
         return
     try:
-        write_receipt(args.output, request=EvidenceSearch(args.city, args.section, query))
+        write_receipt(
+            args.output,
+            request=EvidenceSearch(args.city, args.section, query),
+            tiktok_results=args.tiktok_results,
+        )
     except psycopg.Error:
         parser.error("The canonical rollout accounting database could not record the request.")
     except (OSError, ProviderDisabled, ValueError) as error:
         parser.error(str(error))
 
 
-def write_receipt(path: Path, *, request: EvidenceSearch) -> None:
+def tiktok_search(
+    request: EvidenceSearch, *, ledger: EngineStore, limit: int, now: datetime,
+) -> dict[str, object]:
+    """Return captions and original links as leads for branch verification."""
+    records = ApifyTikTok(ledger).discover(request.query, request.city, now, targeted_results=limit)
+    fields = ("url", "description", "date_posted", "is_ad", "is_sponsored", "_source_verified_at")
+    return {
+        "status": "unverified_leads",
+        "provider": "apify",
+        "city": request.city,
+        "section": request.section,
+        "result_limit": limit,
+        "sources": [{field: record.get(field) for field in fields} for record in records],
+    }
+
+
+def write_receipt(path: Path, *, request: EvidenceSearch, tiktok_results: int | None = None) -> None:
     """Create the local receipt only once and retain failures for audit."""
     store = local_store(os.environ.get("OPENAI_DATABASE_URL"))
     try:
         with path.open("x", encoding="utf-8") as output:
             try:
                 ledger = EngineStore(store, live_discovery=True)
-                receipt = search(
-                    request, ledger=ledger, as_of=datetime.now(VIETNAM).date().isoformat()
+                if tiktok_results is None:
+                    receipt = search(
+                        request, ledger=ledger, as_of=datetime.now(VIETNAM).date().isoformat()
+                    )
+                else:
+                    receipt = tiktok_search(request, ledger=ledger, limit=tiktok_results, now=datetime.now(UTC))
+            except ProviderDisabled as error:
+                status = (
+                    "pending_repeat_same_query_to_resume"
+                    if str(error) == "apify_job_pending"
+                    else "held_check_accounting_before_retry"
                 )
-            except (psycopg.Error, ProviderDisabled, ValueError):
+                json.dump({"status": status, "reason": str(error)}, output)
+                output.write("\n")
+                raise
+            except (psycopg.Error, ValueError):
                 output.write('{"status":"held_check_accounting_before_retry"}\n')
                 raise
             json.dump(receipt, output, ensure_ascii=False, indent=2)

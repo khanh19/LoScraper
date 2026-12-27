@@ -1,4 +1,4 @@
-"""Verify quota fallback selection and its metered execution boundary."""
+"""Verify provider fallback selection and its metered execution boundary."""
 
 import json
 from pathlib import Path
@@ -10,9 +10,9 @@ from trending.live_discovery_fallback import deferred_queries, run_fallback
 
 
 class LiveDiscoveryFallbackTests(TestCase):
-    """Only attempted quota deferrals can enter the OpenAI fallback."""
+    """Only quota deferrals and provider failures can enter the fallback."""
 
-    def test_picks_one_quota_deferred_query_per_city(self) -> None:
+    def test_picks_one_eligible_query_per_city(self) -> None:
         rows = [
             {
                 "status": "planned",
@@ -45,9 +45,9 @@ class LiveDiscoveryFallbackTests(TestCase):
                 "query": "parks",
             },
             {
-                "status": "deferred_quota",
+                "status": "deferred_provider",
                 "city": "danang",
-                "theme": "plans-web",
+                "theme": "plans",
                 "query": "web",
             },
         ]

@@ -27,7 +27,7 @@ SOURCE = "https://example.org/branch"
 
 
 def reviewed_plan() -> Edition:
-    venues = [VenueEvidence(str(i), "hanoi", SOURCE, SOURCE, SOURCE, SOURCE, SOURCE, "a" * 64) for i in range(4)]
+    venues = [VenueEvidence(str(i), "hanoi", SOURCE, SOURCE, SOURCE, "https://creativecommons.org/licenses/by/4.0/", SOURCE, "a" * 64) for i in range(4)]
     access = tuple(PlanAccessCheck(venue.place_id, SOURCE, TODAY.isoformat(), True) for venue in venues)
     mentions = (
         PlanTrendMention("0", "https://example.org/independent/1", "publisher-a", "2026-12-08"),
@@ -44,6 +44,7 @@ class PlanAudienceTests(unittest.TestCase):
             inputs=[], plans=json.dumps([asdict(legacy)]).encode(), as_of=TODAY, photo_directory=Path("."),
         )
         self.assertIsNone(packet.candidate)
+        self.assertEqual(packet.report["plan_evidence_dates"], [])
         self.assertEqual(packet.report["plan_holds"], [
             {"city": "hanoi", "plan": "photo-walk", "reason": "gen_z_editorial_review_required"},
         ])
@@ -72,6 +73,9 @@ class PlanAudienceTests(unittest.TestCase):
             )
         assert packet.candidate is not None
         self.assertEqual(packet.report["plan_holds"], [])
+        self.assertEqual(packet.report["plan_evidence_dates"], [
+            {"city": "hanoi", "plan": "photo-walk", "valid_through": "2027-01-25"},
+        ])
         self.assertEqual(json.loads(packet.candidate)[0]["audience"]["hook"], "Photo booth and creative workshops")
 
     def test_confirmed_wrong_photo_holds_an_otherwise_eligible_plan(self) -> None:

@@ -12,11 +12,28 @@ from datetime import date, datetime
 from ipaddress import ip_address
 from pathlib import Path
 from typing import Literal
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, parse_qs, unquote, urlsplit
 from zoneinfo import ZoneInfo
 
 from PIL import Image
 
+from trending.live_discovery_commons import (
+    COMMONS_HOST,
+    THUMB_HOST,
+    UPLOAD_HOST,
+    license_url,
+)
+from trending.live_discovery_panoramax import (
+    PANORAMAX_IMAGE_HOSTS,
+    PANORAMAX_LICENSE,
+    PANORAMAX_SOURCE_HOST,
+    matches_panoramax_item,
+)
+from trending.live_discovery_photographer import (
+    PHOTOGRAPHER_HOST,
+    PHOTOGRAPHER_LICENSE,
+    matches_photographer_photo,
+)
 from trending.live_discovery_sample import CATALOG, CITY_NAMES
 from trending.model import canonical
 
@@ -28,6 +45,9 @@ MENTION_WINDOW_DAYS = 90
 RECENT_MENTION_DAYS = 30
 HEX_DIGEST = re.compile(r"[0-9a-f]{64}")
 CLOCK_TIME = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
+YOUTUBE_PHOTO_HOSTS = frozenset({"i.ytimg.com", "img.youtube.com"})
+YOUTUBE_WATCH_HOSTS = frozenset({"youtube.com", "www.youtube.com", "m.youtube.com"})
+YOUTUBE_SHORT_HOST = "youtu.be"
 
 
 @dataclass(frozen=True)
@@ -42,6 +62,10 @@ class VenueEvidence:
     photo_license: str
     photo_url: str
     photo_sha256: str
+
+
+class ReviewedPhotoError(ValueError):
+    """A venue photo failed source, rights, or cache verification."""
 
 
 @dataclass(frozen=True)
@@ -179,17 +203,115 @@ def public_https(value: str) -> bool:
     return False
 
 
+def reviewed_photo_license(venue: VenueEvidence) -> bool:
+    """Validate supported reuse grants and require a file record for public domain."""
+    normalized_license = license_url(venue.photo_license)
+    source_host = urlsplit(venue.photo_source).hostname
+    if source_host == PANORAMAX_SOURCE_HOST:
+        return normalized_license == PANORAMAX_LICENSE
+    if source_host == PHOTOGRAPHER_HOST:
+        return normalized_license == PHOTOGRAPHER_LICENSE
+    if normalized_license is not None:
+        return True
+    marker = venue.photo_license.rstrip("/")
+    if marker not in {
+        "https://creativecommons.org/publicdomain/mark/1.0",
+        "https://commons.wikimedia.org/wiki/Template:PD-self",
+    }:
+        return False
+    source = urlsplit(venue.photo_source)
+    return source.netloc == "commons.wikimedia.org" and source.path.startswith("/wiki/File:")
+
+
+def commons_display_file(image: SplitResult) -> str | None:
+    """Read the original filename from a Commons upload or thumbnail path."""
+    parts = unquote(image.path).split("/")
+    if parts[:3] != ["", "wikipedia", "commons"]:
+        return None
+    if len(parts) == 6 and image.hostname == UPLOAD_HOST:
+        return parts[-1]
+    if len(parts) == 8 and parts[3] == "thumb":
+        return parts[-2]
+    return None
+
+
+def flickr_photo_matches_source(source: SplitResult, image: SplitResult) -> bool:
+    """Compare Flickr photo IDs, including old filenames imported to Commons."""
+    display = re.fullmatch(
+        r"/[0-9]+/([0-9]+)_[a-zA-Z0-9_]+\.[a-zA-Z0-9]+", image.path
+    )
+    if display is None:
+        return False
+    if source.hostname in {"flickr.com", "www.flickr.com"}:
+        original = re.fullmatch(r"/photos/[^/]+/([0-9]+)/?", source.path)
+    elif source.hostname == COMMONS_HOST and source.path.startswith("/wiki/File:"):
+        original = re.search(r"\(([0-9]+)\)\.[a-zA-Z0-9]+$", unquote(source.path))
+    else:
+        return False
+    return original is not None and original[1] == display[1]
+
+
+def youtube_video_id(source: SplitResult) -> str | None:
+    """Read the video ID from a single public watch, Shorts, or share URL."""
+    if source.scheme != "https" or source.netloc != source.hostname:
+        return None
+    if source.hostname == YOUTUBE_SHORT_HOST:
+        match = re.fullmatch(r"/([A-Za-z0-9_-]{11})/?", source.path)
+        return match[1] if match is not None else None
+    if source.hostname not in YOUTUBE_WATCH_HOSTS:
+        return None
+    if source.path == "/watch":
+        values = parse_qs(source.query, keep_blank_values=True).get("v", [])
+        return values[0] if len(values) == 1 else None
+    match = re.fullmatch(r"/shorts/([A-Za-z0-9_-]{11})/?", source.path)
+    return match[1] if match is not None else None
+
+
+def photo_matches_source(venue: VenueEvidence) -> bool:
+    """Cross-check display files against their original provider page."""
+    source = urlsplit(venue.photo_source)
+    image = urlsplit(venue.photo_url)
+    if image.hostname in {THUMB_HOST, UPLOAD_HOST}:
+        if source.hostname != COMMONS_HOST or not source.path.startswith("/wiki/File:"):
+            return False
+        filename = unquote(source.path.removeprefix("/wiki/File:")).replace(" ", "_")
+        return filename == commons_display_file(image)
+    if image.hostname == "live.staticflickr.com":
+        return flickr_photo_matches_source(source, image)
+    if image.hostname in YOUTUBE_PHOTO_HOSTS:
+        display = re.fullmatch(
+            r"/(?:vi|vi_webp)/([A-Za-z0-9_-]{11})/[A-Za-z0-9_-]+\.(?:jpg|webp)",
+            image.path,
+        )
+        return display is not None and display[1] == youtube_video_id(source)
+    if image.hostname in PANORAMAX_IMAGE_HOSTS or source.hostname == PANORAMAX_SOURCE_HOST:
+        return matches_panoramax_item(source, image)
+    if PHOTOGRAPHER_HOST in (source.hostname, image.hostname):
+        return matches_photographer_photo(source, image)
+    return source.hostname not in YOUTUBE_WATCH_HOSTS and source.hostname not in {
+        COMMONS_HOST, "flickr.com", "www.flickr.com", YOUTUBE_SHORT_HOST,
+    }
+
+
+def check_photo_evidence(venue: VenueEvidence) -> None:
+    """Require a public original, reuse grant, matching display file and digest."""
+    if not all(public_https(url) for url in (venue.photo_source, venue.photo_license, venue.photo_url)):
+        raise ReviewedPhotoError(f"{venue.place_id} needs HTTPS photo and license evidence.")
+    if not reviewed_photo_license(venue):
+        raise ReviewedPhotoError(f"{venue.place_id} needs a supported commercial reuse license.")
+    if not photo_matches_source(venue):
+        raise ReviewedPhotoError(f"{venue.place_id} photo URL does not match its source file.")
+    if not isinstance(venue.photo_sha256, str) or not HEX_DIGEST.fullmatch(venue.photo_sha256):
+        raise ReviewedPhotoError(f"{venue.place_id} needs a verified photo digest.")
+
+
 def check_venue(venue: VenueEvidence, *, city: str) -> None:
     """Reject missing identity, operating evidence, license, or photo bytes receipt."""
     if venue.city != city or not isinstance(venue.place_id, str) or not venue.place_id.strip():
         raise ValueError("Venue identity or city does not match the edition.")
-    evidence_urls = (
-        venue.branch_source, venue.operating_source, venue.photo_source, venue.photo_license, venue.photo_url,
-    )
-    if not all(public_https(url) for url in evidence_urls):
-        raise ValueError(f"{venue.place_id} needs HTTPS venue, operating, photo and license evidence.")
-    if not isinstance(venue.photo_sha256, str) or not HEX_DIGEST.fullmatch(venue.photo_sha256):
-        raise ValueError(f"{venue.place_id} needs a verified photo digest.")
+    if not public_https(venue.branch_source) or not public_https(venue.operating_source):
+        raise ValueError(f"{venue.place_id} needs HTTPS venue and operating evidence.")
+    check_photo_evidence(venue)
 
 
 def check_plan_timing(edition: Edition) -> None:
@@ -384,14 +506,9 @@ def read_editions(payload: bytes) -> list[Edition]:
     ]
 
 
-class ReviewedPhotoError(ValueError):
-    """A reviewed photo is absent, altered, or undecodable in this cache."""
-
-
 def check_cached_photo(venue: VenueEvidence, directory: Path) -> None:
-    """Require a decodable file with the exact reviewed bytes."""
-    if not isinstance(venue.photo_sha256, str) or not HEX_DIGEST.fullmatch(venue.photo_sha256):
-        raise ValueError(f"{venue.place_id} needs a verified photo digest.")
+    """Require valid rights evidence and a decodable file with the reviewed bytes."""
+    check_photo_evidence(venue)
     try:
         photo = (directory / venue.photo_sha256).read_bytes()
     except FileNotFoundError as error:
@@ -427,7 +544,7 @@ def review_batch(
 ) -> dict[str, object]:
     """Report structural readiness and freeze the exact document for approval."""
     catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
-    themes = catalog["themes"] + catalog["proposed_themes"]
+    themes = catalog["themes"]
     theme_cities = {theme["id"]: set(theme["cities"]) for theme in themes}
     categories_by_theme = {theme["id"]: theme["category"] for theme in themes}
     price_ceilings = {theme["id"]: theme["price_ceiling_vnd"] for theme in themes if "price_ceiling_vnd" in theme}

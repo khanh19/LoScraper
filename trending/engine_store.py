@@ -16,6 +16,9 @@ CAMPAIGN = 'multimodal-v1'
 LIVE_DISCOVERY_CAMPAIGN = 'live-discovery-v1'
 LIVE_DISCOVERY_TOTAL_CAP = 200_000_000
 LIVE_DISCOVERY_OPENAI_CAP = 100_000_000
+LEGACY_WEB_SEARCH_LIMIT = 30
+LIVE_DISCOVERY_WEB_SEARCH_LIMIT = 36
+YOUTUBE_SEARCH_LIMIT = 12
 ACCOUNTING_LOCK = "SELECT pg_advisory_xact_lock(hashtextextended('lo-engine-accounting',0))"
 CAPS = {'openai': 30_000_000, 'apify': 3_000_000, 'youtube': 0, 'brightdata': 0}
 # 2026-11-15: user requested continued Instagram review within five weeks.
@@ -39,7 +42,8 @@ class EngineStore:
     def get(self, key: str) -> DictRow | None:
         return self.db.execute('SELECT * FROM discovery_engine_requests WHERE id=%s', (key,)).fetchone()
 
-    def reserve(self, provider, operation, inputs, micros, units=1, remaining=None, verified_at=None):
+    def reserve(self, provider, operation, inputs, micros, units=1, remaining=None, verified_at=None,
+                *, remaining_micros: int | None = None):
         if provider not in CAPS or type(micros) is not int or micros < 0 or type(units) is not int or units < 1:
             raise ValueError('invalid_reservation')
         key = self.key(provider, operation, inputs)
@@ -50,7 +54,7 @@ class EngineStore:
                 return old, False
             if self.db.execute('SELECT 1 FROM discovery_engine_requests WHERE actual_usd_micros > reserved_usd_micros LIMIT 1').fetchone():
                 raise ProviderDisabled('accounting_overrun_requires_review')
-            operation_cap = {('youtube','search'):12, ('openai','web_search'):30}.get((provider,operation))
+            operation_cap = self.operation_cap(provider, operation)
             if operation_cap and self.db.execute('SELECT count(*) n FROM discovery_engine_requests WHERE campaign=%s AND provider=%s AND operation=%s',
                     (self.campaign,provider,operation)).fetchone()['n'] >= operation_cap:
                 raise ProviderDisabled('operation_budget_exhausted')
@@ -66,19 +70,34 @@ class EngineStore:
                 raise ProviderDisabled('campaign_budget_exhausted')
             if provider == 'openai' and totals['lifetime'] + micros > 250_000_000:
                 raise ProviderDisabled('openai_lifetime_budget_exhausted')
-            if remaining is not None:
+            if remaining is not None or remaining_micros is not None:
                 # Snapshot balances may lag; count all use since verification and
                 # unresolved older reservations, never just completed jobs.
-                pending = self.db.execute('''SELECT coalesce(sum(units),0) n FROM discovery_engine_requests
+                pending = self.db.execute('''SELECT
+                        coalesce(sum(units),0) AS units,
+                        coalesce(sum(greatest(reserved_usd_micros,coalesce(actual_usd_micros,0))),0) AS micros
+                        FROM discovery_engine_requests
                     WHERE provider=%s AND (created_at >= %s OR status <> 'complete')''',
-                    (provider,verified_at)).fetchone()['n']
-                if units + pending > remaining:
+                    (provider,verified_at)).fetchone()
+                if remaining is not None and units + pending['units'] > remaining:
+                    raise ProviderDisabled('verified_allowance_exhausted')
+                if remaining_micros is not None and micros + pending['micros'] > remaining_micros:
                     raise ProviderDisabled('verified_allowance_exhausted')
             row = self.db.execute('''INSERT INTO discovery_engine_requests
                 (id,campaign,provider,operation,status,reserved_usd_micros,units,input_hash)
                 VALUES (%s,%s,%s,%s,'reserved',%s,%s,%s) RETURNING *''',
                 (key,self.campaign,provider,operation,micros,units,digest(inputs))).fetchone()
             return row, True
+
+    def operation_cap(self, provider: str, operation: str) -> int | None:
+        """Bound fallback requests without changing any monetary ceiling."""
+        if (provider, operation) == ("openai", "web_search"):
+            if self.campaign == LIVE_DISCOVERY_CAMPAIGN:
+                return LIVE_DISCOVERY_WEB_SEARCH_LIMIT
+            return LEGACY_WEB_SEARCH_LIMIT
+        if (provider, operation) == ("youtube", "search"):
+            return YOUTUBE_SEARCH_LIMIT
+        return None
 
     def provider_cap(self, provider: str) -> int:
         """Keep previous campaign limits in place and cap OpenAI in the rollout."""

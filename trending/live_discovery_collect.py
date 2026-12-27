@@ -8,23 +8,27 @@ import json
 import os
 from dataclasses import dataclass
 from datetime import date, datetime
+from itertools import zip_longest
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from trending.live_discovery_review import PLAN_COUNT, review_batch
+from trending.live_discovery_news import collect_news
+from trending.live_discovery_review import PLAN_COUNT, read_editions, review_batch
 from trending.live_discovery_sample import (
     CATALOG,
     CITY_NAMES,
     DEFAULT_SEARCH_RESERVE,
+    ReceiptStatus,
     Search,
     record,
     run_sample,
 )
 from trending.providers import ProviderDisabled
 
-CATEGORIES = ("restaurant", "cafe", "bar", "bakery", "park", "museum", "shopping")
+CATEGORIES = ("restaurant", "cafe", "bar")
 WEEKLY_LANES = len(CATEGORIES) + 2
 WEEKLY_SEARCH_LIMIT = len(CITY_NAMES) * WEEKLY_LANES
+PLAN_PRIORITY_INTERVAL = 5
 ROTATION_START = date(2026, 1, 5)
 VIETNAM = ZoneInfo("Asia/Ho_Chi_Minh")
 
@@ -54,55 +58,81 @@ def prioritize_gaps(
         as_of=as_of,
         require_theme_ranking=True,
     )
-    missing = report["missing_theme_categories_by_city"]
     plans = report["plans_by_city"]
-    if not isinstance(missing, dict) or not isinstance(plans, dict):
-        raise TypeError("Expected category and Plan coverage in the batch report.")
-    catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
-    categories = {
-        item["id"]: item["category"]
-        for item in catalog["themes"] + catalog["proposed_themes"]
+    if not isinstance(plans, dict):
+        raise TypeError("Expected Plan coverage in the batch report.")
+    covered_themes = {
+        (edition.city, edition.key)
+        for edition in read_editions(payload)
+        if edition.kind == "theme"
     }
 
     def is_gap(search: Search) -> bool:
-        category = categories.get(search.theme)
-        if category is None:
+        if search.theme in {"plans-social", "plans-web"}:
             count = plans[search.city]
             if not isinstance(count, int):
                 raise TypeError("Expected a Plan count for every city.")
             return count < PLAN_COUNT
-        return category in missing[search.city]
+        return (search.city, search.theme) not in covered_themes
 
     return sorted(searches, key=lambda search: not is_gap(search))
 
 
 def weekly_searches(*, as_of: date) -> list[Search]:
-    """Rotate queue priority so limited quota reaches every category and city."""
+    """Keep a weekly query for each lane and reserve the first slot fairly."""
     catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
-    themes = catalog["themes"] + catalog["proposed_themes"]
-    rotation = (as_of - ROTATION_START).days // 7
-    cycle, first_lane = divmod(rotation, WEEKLY_LANES)
-    # A lane advances one theme each time it comes back to the front.
-    theme_index = first_lane + cycle
-    cities = list(CITY_NAMES)
-    first_city = theme_index % len(cities)
-    ordered_cities = cities[first_city:] + cities[:first_city]
-    lanes = plan_searches(ordered_cities)
-    for category in CATEGORIES:
-        lanes.append(
-            [
-                theme_search(themes, city=city, category=category, index=theme_index)
-                for city in ordered_cities
-            ]
+    theme_lanes = {
+        (city, category): theme_searches(
+            catalog["themes"], city=city, category=category
         )
-    prioritized = lanes[first_lane:] + lanes[:first_lane]
-    return [search for lane in prioritized for search in lane]
+        for category in CATEGORIES
+        for city in CITY_NAMES
+    }
+    plan_lanes = {
+        (search.city, search.theme): [search]
+        for lane in plan_searches(list(CITY_NAMES))
+        for search in lane
+    }
+    rotation = (as_of - ROTATION_START).days // 7
+    featured_lane, featured = featured_search(
+        theme_lanes, plan_lanes, rotation=rotation
+    )
+    lanes = list((theme_lanes | plan_lanes).items())
+    rest_offset = rotation % len(lanes)
+    remaining = [
+        searches[rotation % len(searches)]
+        for key, searches in lanes[rest_offset:] + lanes[:rest_offset]
+        if key != featured_lane
+    ]
+    return [featured, *remaining]
 
 
-def theme_search(
-    themes: list[dict[str, str | list[str]]], *, city: str, category: str, index: int
-) -> Search:
-    """Select a city-specific catalog theme for a single search lane."""
+def featured_search(
+    themes: dict[tuple[str, str], list[Search]],
+    plans: dict[tuple[str, str], list[Search]],
+    *,
+    rotation: int,
+) -> tuple[tuple[str, str], Search]:
+    """Interleave all city themes while reserving every fifth week for Plans."""
+    completed_groups, week = divmod(rotation, PLAN_PRIORITY_INTERVAL)
+    if week == 0:
+        key, searches = list(plans.items())[completed_groups % len(plans)]
+        return key, searches[0]
+    # Cycling the city and theme with the same index can skip themes forever.
+    sequence = [
+        (key, search)
+        for group in zip_longest(*themes.values())
+        for key, search in zip(themes, group, strict=True)
+        if search is not None
+    ]
+    theme_weeks = rotation - completed_groups - 1
+    return sequence[theme_weeks % len(sequence)]
+
+
+def theme_searches(
+    themes: list[dict[str, str | list[str]]], *, city: str, category: str
+) -> list[Search]:
+    """Return the complete catalog search lane for a city and category."""
     options = [
         item
         for item in themes
@@ -110,13 +140,21 @@ def theme_search(
     ]
     if not options:
         raise ValueError(f"Search catalog has no theme for {city}/{category}.")
-    item = options[index % len(options)]
-    title, theme_id = item["vi"], item["id"]
-    if not isinstance(title, str) or not isinstance(theme_id, str):
-        raise TypeError(f"Search catalog has an invalid theme for {city}/{category}.")
-    return Search(
-        city, theme_id, f"{CITY_NAMES[city]} {title.removeprefix('Top 10 ')} địa chỉ"
-    )
+    searches = []
+    for item in options:
+        title, theme_id = item["vi"], item["id"]
+        if not isinstance(title, str) or not isinstance(theme_id, str):
+            raise TypeError(
+                f"Search catalog has an invalid theme for {city}/{category}."
+            )
+        searches.append(
+            Search(
+                city,
+                theme_id,
+                f"{CITY_NAMES[city]} {title.removeprefix('Top 10 ')} địa chỉ",
+            )
+        )
+    return searches
 
 
 def plan_searches(cities: list[str]) -> list[list[Search]]:
@@ -143,7 +181,7 @@ def targeted_searches(*, city: str, theme: str) -> list[Search]:
             if search.theme == theme
         ]
     catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
-    for item in catalog["themes"] + catalog["proposed_themes"]:
+    for item in catalog["themes"]:
         if item["id"] == theme and city in item["cities"]:
             label = item["vi"].removeprefix("Top 10 ")
             query = f"{CITY_NAMES[city]} {label} địa chỉ"
@@ -164,6 +202,7 @@ def collect(
     city: str = "",
     theme: str = "",
     coverage: ReviewedCoverage | None = None,
+    news_fallback: bool = False,
 ) -> None:
     """Write a new receipt. Only explicitly enabled runs spend included quota."""
     searches = (
@@ -176,14 +215,21 @@ def collect(
             raise ValueError("A coverage batch applies only to the weekly queue.")
         searches = prioritize_gaps(searches, coverage=coverage, as_of=as_of)
     key = os.environ.get("SERPAPI_API_KEY") if execute else None
-    if execute and not key:
+    if execute and not key and not news_fallback:
         raise ValueError("SERPAPI_API_KEY is required for live collection.")
-    with path.open("x", encoding="utf-8") as output:
+    with path.open("x+", encoding="utf-8") as output:
         if key:
-            run_sample(output, searches=searches, key=key, reserve=reserve)
+            try:
+                run_sample(output, searches=searches, key=key, reserve=reserve)
+            except ProviderDisabled:
+                if not news_fallback:
+                    raise
         else:
             for search in searches:
-                record(output, status="planned", search=search)
+                status: ReceiptStatus = "deferred_provider" if execute else "planned"
+                record(output, status=status, search=search)
+        if execute and news_fallback:
+            collect_news(output, as_of=as_of)
 
 
 def main() -> None:
@@ -195,6 +241,7 @@ def main() -> None:
     )
     parser.add_argument("--reserve", type=int, default=DEFAULT_SEARCH_RESERVE)
     parser.add_argument("--execute", action="store_true")
+    parser.add_argument("--news-fallback", action="store_true")
     parser.add_argument("--city", default="", choices=tuple(CITY_NAMES))
     parser.add_argument(
         "--theme", default="", help="Catalog theme ID for a targeted run."
@@ -227,6 +274,7 @@ def main() -> None:
             city=args.city,
             theme=args.theme,
             coverage=coverage,
+            news_fallback=args.news_fallback,
         )
     except (OSError, ProviderDisabled, TypeError, ValueError) as error:
         parser.exit(
