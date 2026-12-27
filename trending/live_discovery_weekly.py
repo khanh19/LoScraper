@@ -6,12 +6,14 @@ import argparse
 import hashlib
 import json
 from dataclasses import asdict, dataclass
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Literal
 
+from trending.live_discovery_photo_audit import verify_live_photo_receipt
 from trending.live_discovery_photo_holds import (
     PhotoHolds,
+    check_photo_holds,
     read_photo_holds,
     venue_photo_hold,
 )
@@ -23,6 +25,7 @@ from trending.live_discovery_rank import (
 )
 from trending.live_discovery_review import (
     RANKED_VENUE_COUNT,
+    Edition,
     ReviewedPhotoError,
     VenueEvidence,
     check_cached_photo,
@@ -53,6 +56,59 @@ class ReviewPacket:
 
     candidate: bytes | None
     report: dict[str, object]
+
+
+@dataclass(frozen=True)
+class ApprovedBatch:
+    """Identify an earlier approved packet and its current live photo receipt."""
+
+    content: bytes
+    sha256: str
+    live_photo_receipt: bytes | None
+
+
+def retention_review(
+    approved: ApprovedBatch, *, ranked: ReviewPacket, as_of: date, holds: PhotoHolds,
+    photo_directory: Path, now: datetime,
+) -> list[dict[str, str]]:
+    """Flag retention eligibility without changing the approved list or database."""
+    if hashlib.sha256(approved.content).hexdigest() != approved.sha256:
+        raise ValueError("The previous approved packet does not match its pinned SHA-256.")
+    previous = read_editions(approved.content)
+    fresh = {
+        (item.city, item.key) for item in read_editions(ranked.candidate) if item.kind == "theme"
+    } if ranked.candidate is not None else set()
+    live_ok = previous_photos_current(approved, editions=previous, now=now)
+    results = []
+    for item in previous:
+        if item.kind != "theme" or (item.city, item.key) in fresh:
+            continue
+        try:
+            check_photo_holds([item], holds)
+            payload = json.dumps([edition_record(item)]).encode()
+            review_batch(payload, as_of=as_of, photo_directory=photo_directory, require_theme_ranking=True)
+        except ValueError as error:
+            status, reason = "withdrawal_review_required", str(error)
+        else:
+            status, reason = (
+                ("eligible_to_retain_for_review", "Prior ranked evidence and live photos remain current.")
+                if live_ok else ("live_recheck_required", "A current live photo receipt is missing or failed.")
+            )
+        results.append({"city": item.city, "theme": item.key, "status": status, "reason": reason})
+    return results
+
+
+def previous_photos_current(approved: ApprovedBatch, *, editions: list[Edition], now: datetime) -> bool:
+    """Require an exact recent receipt before recommending retention."""
+    if approved.live_photo_receipt is None:
+        return False
+    try:
+        verify_live_photo_receipt(
+            approved.live_photo_receipt, editions=editions, expected_digest=approved.sha256, now=now,
+        )
+    except (TypeError, ValueError):
+        return False
+    return True
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -299,7 +355,14 @@ def main() -> None:
     parser.add_argument("--as-of", type=date.fromisoformat, required=True)
     parser.add_argument("--photo-dir", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--previous-approved", type=Path)
+    parser.add_argument("--previous-approved-sha256")
+    parser.add_argument("--previous-approved-live-photos", type=Path)
     args = parser.parse_args()
+    if bool(args.previous_approved) != bool(args.previous_approved_sha256) or (
+        args.previous_approved_live_photos and not args.previous_approved
+    ):
+        parser.error("Provide the previous approved packet and its pinned SHA-256 together.")
     try:
         packet = assemble_packet(
             inputs=[ThemeInput(city, theme, Path(path).read_bytes()) for city, theme, path in args.theme],
@@ -309,6 +372,17 @@ def main() -> None:
             photo_hold_payload=args.photo_holds.read_bytes() if args.photo_holds else None,
             reuse_photo_payload=args.reuse_photos_from.read_bytes() if args.reuse_photos_from else None,
         )
+        if args.previous_approved:
+            approved = ApprovedBatch(
+                args.previous_approved.read_bytes(), args.previous_approved_sha256,
+                args.previous_approved_live_photos.read_bytes() if args.previous_approved_live_photos else None,
+            )
+            holds = read_photo_holds(args.photo_holds.read_bytes()) if args.photo_holds else {}
+            packet.report["previous_approved_sha256"] = approved.sha256
+            packet.report["retention_review"] = retention_review(
+                approved, ranked=packet, as_of=args.as_of, holds=holds,
+                photo_directory=args.photo_dir, now=datetime.now(UTC),
+            )
         args.output_dir.mkdir(mode=0o700)
         if packet.candidate is not None:
             (args.output_dir / "candidate.json").write_bytes(packet.candidate)

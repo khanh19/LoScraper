@@ -506,6 +506,13 @@ the same bytes pass from a verified mirror. Leave `delivery_url` unset for
 wrong images, withdrawn grants, or other holds that also apply to copies.
 Changing the display URL requires a new review packet and live receipt.
 
+Use `--previous-approved` with `--previous-approved-sha256` to review an
+earlier approved list that has no current complete replacement. Supply a
+fresh `--previous-approved-live-photos` receipt for that exact older digest.
+The report distinguishes an eligible prior list, a needed live recheck, and
+a needed withdrawal review. It serves as a release decision record and
+leaves production data untouched.
+
 ### Check a proposed Plan stop against publisher hours
 
 When an original publisher page includes structured opening hours, use the
