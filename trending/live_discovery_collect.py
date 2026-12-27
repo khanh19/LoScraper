@@ -13,6 +13,7 @@ from pathlib import Path
 from unicodedata import normalize
 from zoneinfo import ZoneInfo
 
+from trending.live_discovery_instagram import MAX_TAGS, collect_hashtags
 from trending.live_discovery_news import branch_news_targets, collect_news
 from trending.live_discovery_review import PLAN_COUNT, read_editions, review_batch
 from trending.live_discovery_sample import (
@@ -227,6 +228,28 @@ def prioritize_searches(
     return list(unique.values())[:WEEKLY_SEARCH_LIMIT]
 
 
+def instagram_targets(
+    searches: list[Search], *, explicit: bool, as_of: date,
+) -> dict[str, list[Search]]:
+    """Use scoped catalog tags, including the eligible default lanes in weekly runs."""
+    options = json.loads(CATALOG.read_text(encoding="utf-8"))["themes"]
+    configured = {item["id"]: item for item in options if item.get("social_tag_prefix")}
+    scopes = [(search.city, search.theme) for search in searches if search.theme in configured]
+    if not explicit:
+        for theme, item in configured.items():
+            scopes.extend((city, theme) for city in item["cities"])
+    targets: dict[str, list[Search]] = {}
+    if not explicit and scopes:
+        rotation = (as_of - ROTATION_START).days // 7 % len(scopes)
+        scopes = scopes[rotation:] + scopes[:rotation]
+    for city, theme in dict.fromkeys(scopes):
+        tag = local_hashtag(city=city, prefix=configured[theme]["social_tag_prefix"]).removeprefix("#")
+        if tag not in targets and len(targets) == MAX_TAGS:
+            continue
+        targets.setdefault(tag, []).append(Search(city, theme, f"#{tag}"))
+    return targets
+
+
 def collect(
     path: Path,
     *,
@@ -240,6 +263,7 @@ def collect(
     priorities: tuple[tuple[str, str], ...] = (),
     branch_decisions: Path | None = None,
     priority_only: bool = False,
+    instagram_hashtags: bool = False,
 ) -> None:
     """Write a new receipt. Only explicitly enabled runs spend included quota."""
     searches = (
@@ -266,14 +290,14 @@ def collect(
             read_decisions(branch_decisions.read_bytes(), as_of=as_of), selected=selected,
         )
     key = os.environ.get("SERPAPI_API_KEY") if execute else None
-    if execute and not key and not news_fallback:
+    if execute and not key and not news_fallback and not instagram_hashtags:
         raise ValueError("SERPAPI_API_KEY is required for live collection.")
     with path.open("x+", encoding="utf-8") as output:
         if key:
             try:
                 run_sample(output, searches=searches, key=key, reserve=reserve)
             except ProviderDisabled:
-                if not news_fallback:
+                if not news_fallback and not instagram_hashtags:
                     raise
         else:
             for search in searches:
@@ -281,6 +305,11 @@ def collect(
                 record(output, status=status, search=search)
         if execute and news_fallback:
             collect_news(output, as_of=as_of, branch_targets=tuple(branch_targets))
+        if execute and instagram_hashtags:
+            selected_scopes = frozenset(priorities or ([(city, theme)] if city else []))
+            scoped = [item for item in searches if not selected_scopes or (item.city, item.theme) in selected_scopes]
+            targets = instagram_targets(scoped, explicit=bool(selected_scopes), as_of=as_of)
+            collect_hashtags(output, targets, as_of=as_of)
 
 
 def main() -> None:
@@ -293,6 +322,7 @@ def main() -> None:
     parser.add_argument("--reserve", type=int, default=DEFAULT_SEARCH_RESERVE)
     parser.add_argument("--execute", action="store_true")
     parser.add_argument("--news-fallback", action="store_true")
+    parser.add_argument("--instagram-hashtags", action="store_true")
     parser.add_argument("--city", default="", choices=tuple(CITY_NAMES))
     parser.add_argument(
         "--theme", default="", help="Catalog theme ID for a targeted run."
@@ -338,6 +368,7 @@ def main() -> None:
             priorities=tuple(priorities),
             branch_decisions=args.branch_decisions,
             priority_only=args.priority_only,
+            instagram_hashtags=args.instagram_hashtags,
         )
     except (OSError, ProviderDisabled, TypeError, ValueError) as error:
         parser.exit(

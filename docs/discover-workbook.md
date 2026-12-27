@@ -150,3 +150,31 @@ in the candidate batch to pass. Review those findings with Stephen.
 Use `DISCOVER_PHOTO_HOSTS` for explicitly reviewed public photo delivery hosts.
 The review job uses read access to repository artifacts and has no database
 publication step.
+
+## Instagram hashtag collection on the accounting host
+
+Run the weekly source collector with Instagram enabled from the host that already
+has `OPENAI_DATABASE_URL` pointing to the canonical local ledger and
+`APIFY_API_KEY` available through its environment:
+
+```sh
+python -m trending.live_discovery_collect --execute --instagram-hashtags \
+  --output /private/path/discover-weekly-leads.jsonl
+```
+
+This command does not load workbook rows. The collector derives tags from the
+city and theme catalog, keeps up to six tags with two posts each, and records
+the original post URL and its date-filtered caption as a lead. A provider run
+still in progress produces `submitted` rows. Run the same command with the
+same catalog scope and Vietnam week using a new output path to retrieve it
+through the existing reservation. A completed reservation is reused.
+
+The ledger allows up to 20 Instagram hashtag runs with a $1 reservation each
+inside the existing rollout ceiling. Apify's free account allowance must also
+pass and the Actor has a $0.90 charge limit. The GitHub-hosted workbook runner
+has no access to this local accounting database. Keep its existing workflow
+configuration and run the opt-in collector from the accounting host.
+
+The city on a receipt describes the query. Verify the original post, matching
+branch address and hours or theme-specific details before accepting a candidate.
+A hashtag, an original caption, and a photo link are evidence for review.
