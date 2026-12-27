@@ -58,6 +58,11 @@ city's slots and still checks each distinct publisher link once per city.
 When a link supports several rows, writeback retains the original row IDs.
 Leave the variable empty to rotate across the full workbook.
 
+A targeted search can use shorter local keywords for TikTok and an additional
+city-specific hashtag for Instagram. These are search terms in the theme catalog.
+The original post, exact venue, and photo reuse rights still need verification
+before the result can enter a ranked list.
+
 The first delivery cycle uses:
 
 ```text

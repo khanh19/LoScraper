@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from itertools import zip_longest
 from pathlib import Path
+from unicodedata import normalize
 from zoneinfo import ZoneInfo
 
 from trending.live_discovery_news import branch_news_targets, collect_news
@@ -27,6 +28,7 @@ from trending.live_discovery_sheets_review import read_decisions
 from trending.providers import ProviderDisabled
 
 CATEGORIES = ("restaurant", "cafe", "bar")
+SOCIAL_CITY_NAMES = {**CITY_NAMES, "hcmc": "Sài Gòn"}
 WEEKLY_LANES = len(CATEGORIES) + 2
 WEEKLY_SEARCH_LIMIT = len(CITY_NAMES) * WEEKLY_LANES
 PLAN_PRIORITY_INTERVAL = 5
@@ -170,6 +172,18 @@ def plan_searches(cities: list[str]) -> list[list[Search]]:
     return [social_searches, web_searches]
 
 
+def social_keywords(*, city: str, terms: str) -> str:
+    """Build a short local query suitable for native social search."""
+    return f"{terms} {SOCIAL_CITY_NAMES[city]}"
+
+
+def local_hashtag(*, city: str, prefix: str) -> str:
+    """Build a compact ASCII city tag for social search engines."""
+    label = SOCIAL_CITY_NAMES[city].lower().replace("đ", "d")
+    city_tag = "".join(char for char in normalize("NFD", label) if char.isascii() and char.isalpha())
+    return f"#{prefix}{city_tag}"
+
+
 def targeted_searches(*, city: str, theme: str) -> list[Search]:
     """Find fresh sources for one known city and catalog theme."""
     if city not in CITY_NAMES:
@@ -185,11 +199,16 @@ def targeted_searches(*, city: str, theme: str) -> list[Search]:
     for item in catalog["themes"]:
         if item["id"] == theme and city in item["cities"]:
             label = item["vi"].removeprefix("Top 10 ")
-            query = f"{CITY_NAMES[city]} {label} địa chỉ"
+            terms = item.get("search_terms")
+            web = f"{CITY_NAMES[city]} {terms}" if terms else f"{CITY_NAMES[city]} {label} địa chỉ"
+            social = item.get("social_terms")
+            keywords = social_keywords(city=city, terms=social) if social else web
+            tag_prefix = item.get("social_tag_prefix")
+            instagram = f"{keywords} {local_hashtag(city=city, prefix=tag_prefix)}" if tag_prefix else keywords
             return [
-                Search(city, theme, query),
-                Search(city, theme, f"{query} site:tiktok.com"),
-                Search(city, theme, f"{query} site:instagram.com"),
+                Search(city, theme, web),
+                Search(city, theme, f"{keywords} site:tiktok.com"),
+                Search(city, theme, f"{instagram} site:instagram.com"),
             ]
     raise ValueError("Select a catalog theme offered in the chosen city.")
 

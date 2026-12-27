@@ -38,6 +38,20 @@ class LiveDiscoveryCollectTests(TestCase):
         self.assertTrue(searches[1].query.endswith("site:tiktok.com"))
         self.assertTrue(searches[2].query.endswith("site:instagram.com"))
 
+    def test_cafe_and_bar_use_short_local_social_queries_and_tags(self) -> None:
+        expected = {"hanoi": ("Hà Nội", "hanoi"), "hcmc": ("Sài Gòn", "saigon"),
+                    "danang": ("Đà Nẵng", "danang")}
+        for theme, keywords, tag in (
+            ("cafes-2", "cà phê học bài 24h", "cafe"),
+            ("bars-6", "cocktail bar", "cocktail"),
+        ):
+            for city, (city_name, slug) in expected.items():
+                with self.subTest(city=city, theme=theme):
+                    web, tiktok, instagram = targeted_searches(city=city, theme=theme)
+                    self.assertNotIn("site:", web.query)
+                    self.assertEqual(tiktok.query, f"{keywords} {city_name} site:tiktok.com")
+                    self.assertEqual(instagram.query, f"{keywords} {city_name} #{tag}{slug} site:instagram.com")
+
     def test_invalid_target_cannot_open_receipt_or_call_provider(self) -> None:
         with (
             TemporaryDirectory() as directory,
