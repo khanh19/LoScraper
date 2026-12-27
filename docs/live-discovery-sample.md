@@ -91,6 +91,9 @@ unresolved reservations and the larger of actual and reserved amounts per
 request. Estimated charges come from the provider receipts. A terminal Apify run records
 any reported charge before checking its result dataset. Missing charges
 leave the original reservation in place.
+The receipt also shows the OpenAI web search request limit, slots already
+reserved, and slots remaining. A request with an unresolved outcome still
+occupies a slot. Check the remaining slots before running metered fallback.
 
 ```sh
 python -m trending.live_discovery_budget --output /private/path/discover-budget.json
