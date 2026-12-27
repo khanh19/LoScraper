@@ -1,18 +1,21 @@
 """Test workbook ownership boundaries and repeatable writeback."""
 
 import json
+from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
 from trending.live_discovery_sheets import (
+    HUMAN_CURATED,
     RESULTS,
     RUNS,
     Seed,
     Workbook,
     fresh_results,
     prepare,
+    ready_gap_themes,
     seed_rows,
     upsert_rows,
     work_queue,
@@ -32,6 +35,43 @@ class WorkbookSyncTests(TestCase):
             rows = json.loads((output / "seeds.json").read_bytes())
         self.assertEqual([(row["row_id"], row["theme"]) for row in rows], [("HN-NH-06-1", "restaurants-6")])
         book.write.assert_not_called()
+
+    def test_private_intake_reads_filled_curated_slots_without_writing_them(self) -> None:
+        template = ["Hà Nội", "MAN-1", "Nhà hàng", "Top 10 quán ngon dưới 100k"]
+        linked = [*template, "", "https://example.org/menu", "", "Meal stall", "1 Example Street"]
+        address_only = [*template[:1], "MAN-2", *template[2:], "", "", "", "Other stall", "2 Example Street"]
+        blank = [*template[:1], "MAN-3", *template[2:]]
+        book = Mock()
+        book.read.side_effect = lambda tab, _cells: [linked, address_only, blank] if tab == HUMAN_CURATED else []
+        with TemporaryDirectory() as directory:
+            output = Path(directory)
+            prepare(book, output=output, week=0, include_human_curated=True)
+            seeds = json.loads((output / "seeds.json").read_bytes())
+            queue = [json.loads(line) for line in (output / "queue.jsonl").read_text().splitlines()]
+        self.assertEqual([seed["row_id"] for seed in seeds], ["MAN-1", "MAN-2"])
+        self.assertEqual(seeds[1]["branch_address"], "2 Example Street")
+        self.assertTrue(all(seed["human_curated"] for seed in seeds))
+        self.assertEqual(queue[0]["leads"], [{"url": "https://example.org/menu"}])
+        book.write.assert_not_called()
+
+    def test_fresh_search_waits_for_all_leads_and_prefers_the_closest_list(self) -> None:
+        seeds = [
+            Seed("hanoi", "restaurants-6", "HN-1", "Stall", "https://example.org/a"),
+            Seed("hanoi", "restaurants-6", "MAN-1", "Shop", ""),
+            Seed("hcmc", "hcmc-2", "HCM-1", "Market", "https://example.org/b"),
+        ]
+        def outcome(city: str, theme: str, branch: str, row_ids: str, status: str) -> list[str]:
+            row = [""] * 20
+            row[0], row[4], row[11], row[18], row[19] = (
+                f"{city}|{theme}|{branch}", branch, status, "2026-12-27", row_ids,
+            )
+            return row
+        existing = [["Result key"], outcome("hanoi", "restaurants-6", "one", "HN-1", "Verified"),
+                    outcome("hcmc", "hcmc-2", "two", "HCM-1", "Held")]
+        day = date(2026, 12, 27)
+        self.assertEqual(ready_gap_themes(seeds, existing, as_of=day), [("hcmc", "hcmc-2")])
+        existing.append(outcome("hanoi", "restaurants-6", "three", "MAN-1", "Held"))
+        self.assertEqual(ready_gap_themes(seeds, existing, as_of=day), [("hanoi", "restaurants-6"), ("hcmc", "hcmc-2")])
 
     def test_read_public_fields_only(self) -> None:
         data = [

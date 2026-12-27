@@ -16,6 +16,8 @@ concurrency:
 jobs:
   collect:
     if: github.ref == 'refs/heads/main' && vars.DISCOVER_SHEETS_ENABLED == 'true'
+    outputs:
+      checked_day: ${{ steps.workbook.outputs.checked_day }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -38,6 +40,7 @@ jobs:
           access_token_scopes: https://www.googleapis.com/auth/spreadsheets
           create_credentials_file: false
       - name: Read workbook and collect current sources
+        id: workbook
         env:
           DISCOVER_SHEET_ID: ${{ vars.DISCOVER_SHEET_ID }}
           DISCOVER_SHEET_TOKEN: ${{ steps.sheets.outputs.access_token }}
@@ -45,33 +48,57 @@ jobs:
           APPROVED_HOSTS: ${{ vars.DISCOVER_SHEETS_ALLOWED_HOSTS }}
           PRIORITY_THEMES: ${{ vars.DISCOVER_SHEETS_PRIORITY_THEMES }}
           FRESH_SEARCH_ENABLED: ${{ vars.DISCOVER_SHEETS_FRESH_SEARCH_ENABLED }}
+          PRIVATE_WORKBOOK: ${{ vars.DISCOVER_REVIEW_FILE_ID != '' }}
+          WORKBOOK_RUN: ${{ github.run_id }}
         run: |
           set -euo pipefail
+          mkdir -p workbook
+          intake=()
+          if [[ "$PRIVATE_WORKBOOK" == "true" ]]; then
+            intake+=(--include-human-curated)
+            exec 3>&2 >workbook/collection.log 2>&1
+            trap 'echo "Private workbook collection did not complete." >&3' ERR
+          fi
           week=$(($(date -u +%s) / 604800))
           priority=()
           while IFS= read -r pair; do
             if [[ -n "$pair" ]]; then priority+=(--priority "$pair"); fi
           done <<< "$PRIORITY_THEMES"
-          python -m trending.live_discovery_sheets prepare workbook --week "$week" "${priority[@]}"
           TZ=Asia/Ho_Chi_Minh date +%F > workbook/checked-date.txt
-          search=()
-          if [[ "$FRESH_SEARCH_ENABLED" == "true" ]]; then search+=(--execute --news-fallback); fi
-          python -m trending.live_discovery_collect --output workbook/fresh.jsonl "${priority[@]}" "${search[@]}"
-          python -m trending.live_discovery_fallback workbook/fresh.jsonl --output-dir workbook/fallback
+          checked_day=$(cat workbook/checked-date.txt)
+          echo "checked_day=$checked_day" >> "$GITHUB_OUTPUT"
+          python -m trending.live_discovery_sheets prepare workbook --week "$week" --day "$checked_day" \
+            "${priority[@]}" "${intake[@]}"
           hosts=()
           while IFS= read -r host; do
             if [[ -n "$host" ]]; then hosts+=(--allow-host "$host"); fi
           done <<< "$APPROVED_HOSTS"
-          if (( ${#hosts[@]} )); then
-            cat workbook/{queue,fresh}.jsonl > workbook/sources.jsonl
-            python -m trending.live_discovery_fetch workbook/sources.jsonl --limit 30 --execute \
-              --output-dir workbook/source-checks "${hosts[@]}"
-          else
+          if (( ! ${#hosts[@]} )); then
             echo 'Configure reviewed publisher hosts before collecting workbook sources.' >&2
             exit 1
           fi
+          python -m trending.live_discovery_fetch workbook/queue.jsonl --limit 15 --execute \
+            --output-dir workbook/source-checks "${hosts[@]}"
+          gaps=()
+          while IFS= read -r pair; do
+            if [[ -n "$pair" ]]; then gaps+=(--priority "$pair"); fi
+          done < workbook/gap-themes.txt
+          if [[ "$FRESH_SEARCH_ENABLED" == "true" ]] && (( ${#gaps[@]} )); then
+            python -m trending.live_discovery_collect --output workbook/fresh.jsonl \
+              --execute --news-fallback --priority-only "${gaps[@]}"
+          else
+            touch workbook/fresh.jsonl
+          fi
+          python -m trending.live_discovery_fallback workbook/fresh.jsonl --output-dir workbook/fallback
+          python -m trending.live_discovery_fetch workbook/fresh.jsonl --limit 15 --execute --extend \
+            --output-dir workbook/source-checks "${hosts[@]}"
+          if [[ "$PRIVATE_WORKBOOK" == "true" ]]; then
+            python -m trending.live_discovery_sheets sync workbook \
+              --manifest workbook/source-checks/manifest.jsonl --run-key "$WORKBOOK_RUN" \
+              --day "$(cat workbook/checked-date.txt)"
+          fi
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && vars.DISCOVER_REVIEW_FILE_ID == ''
         with:
           name: discover-workbook-receipts
           path: workbook
@@ -94,6 +121,7 @@ jobs:
           python-version: '3.12'
       - run: pip install -r requirements.txt
       - uses: actions/download-artifact@v4
+        if: vars.DISCOVER_REVIEW_FILE_ID == ''
         with:
           name: discover-workbook-receipts
           path: workbook
@@ -135,10 +163,14 @@ jobs:
           WORKBOOK_RUN: ${{ github.run_id }}
           DISCOVER_PHOTO_HOSTS: ${{ vars.DISCOVER_PHOTO_HOSTS }}
           PRIVATE_BUNDLE: ${{ vars.DISCOVER_REVIEW_FILE_ID != '' }}
+          WORKBOOK_DAY: ${{ needs.collect.outputs.checked_day }}
         run: |
-          python -m trending.live_discovery_sheets sync workbook \
-            --manifest workbook/source-checks/manifest.jsonl --run-key "$WORKBOOK_RUN" \
-            --day "$(cat workbook/checked-date.txt)"
+          mkdir -p workbook
+          if [[ "$PRIVATE_BUNDLE" != "true" ]]; then
+            python -m trending.live_discovery_sheets sync workbook \
+              --manifest workbook/source-checks/manifest.jsonl --run-key "$WORKBOOK_RUN" \
+              --day "$WORKBOOK_DAY"
+          fi
           if [[ -f evidence/venue-decisions.json ]]; then
             hosts=()
             while IFS= read -r host; do
@@ -147,7 +179,7 @@ jobs:
             review_log=/dev/stdout
             if [[ "$PRIVATE_BUNDLE" == "true" ]]; then review_log=workbook/branch-review.log; fi
             if ! python -m trending.live_discovery_sheets_review evidence/venue-decisions.json "${hosts[@]}" \
-              --day "$(cat workbook/checked-date.txt)" --output workbook/reviewed-venue-evidence.json >"$review_log" 2>&1; then
+              --day "$WORKBOOK_DAY" --output workbook/reviewed-venue-evidence.json >"$review_log" 2>&1; then
               echo 'The reviewed venue decisions did not sync. Reproduce the check with the pinned bundle.' >&2
               exit 1
             fi

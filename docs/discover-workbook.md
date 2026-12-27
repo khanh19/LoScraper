@@ -1,15 +1,24 @@
 # Weekly Discover workbook
 
-Weekly Discover collection reads the three city tabs and retains their original
-row IDs. The workbook job rotates through up to 15 existing public sources
-and checks fresh search leads with a combined limit of 30 original sources.
-The seed queue comes first, and the crawler deduplicates original URLs. It retains source failures and holds
-in the same receipt. A fetched page still needs branch and photo review.
+Weekly Discover collection reads the city tabs at runtime and retains their
+original row IDs. In the restricted Drive configuration it also reads filled
+Human Curated slots. Address-only entries stay held until a reviewer attaches
+a public source. The job fetches workbook sources first and carries prior
+checks into the fresh phase. A publisher result still needs exact-branch,
+theme and photo review.
+
+A city and theme can use fresh search once every workbook lead has a current
+exact-branch decision recorded in Results. The job prioritizes up to three
+eligible lists closest to ten and leaves unreviewed workbook leads in the
+weekly queue. It checks up to 15 workbook sources and 15 fresh sources.
+Incomplete themes retain the last approved edition only while its evidence
+remains current.
 
 The sync writes current rows to **LoScraper Results** and one record per
 GitHub run to **LoScraper Runs**. The job reads the existing keys before any
-write and uses fixed row positions. After a writeback error, rerun the failed
-sync job to reuse the collection artifact. Keep the Results and Runs tabs
+write and uses fixed row positions. In the restricted configuration, the
+source job writes directly to the workbook in the same run. Without a private
+bundle, rerun the failed sync job to reuse the city-source artifact. Keep the Results and Runs tabs
 under a single writer and leave the city tabs available for manual curation.
 The job checks destination grid capacity before writing. It extends rows or
 columns only in Results and Runs, leaving the city tabs and Human Curated

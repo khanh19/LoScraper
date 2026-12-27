@@ -220,6 +220,7 @@ def collect(
     news_fallback: bool = False,
     priorities: tuple[tuple[str, str], ...] = (),
     branch_decisions: Path | None = None,
+    priority_only: bool = False,
 ) -> None:
     """Write a new receipt. Only explicitly enabled runs spend included quota."""
     searches = (
@@ -234,7 +235,9 @@ def collect(
     if priorities:
         if city or theme:
             raise ValueError("Weekly priorities cannot be combined with a single targeted search.")
-        searches = prioritize_searches(searches, priorities)
+        searches = prioritize_searches([] if priority_only else searches, priorities)
+    if priority_only and not priorities:
+        raise ValueError("Priority-only collection requires at least one city and theme.")
     branch_targets: list[Search] = []
     if branch_decisions is not None:
         if not execute or not news_fallback or not (city or priorities):
@@ -280,6 +283,7 @@ def main() -> None:
     parser.add_argument("--coverage-sha256")
     parser.add_argument("--coverage-photo-dir", type=Path)
     parser.add_argument("--priority", action="append", default=[], metavar="CITY:THEME")
+    parser.add_argument("--priority-only", action="store_true")
     args = parser.parse_args()
     if args.reserve < 0:
         parser.error("--reserve must be zero or greater")
@@ -314,6 +318,7 @@ def main() -> None:
             news_fallback=args.news_fallback,
             priorities=tuple(priorities),
             branch_decisions=args.branch_decisions,
+            priority_only=args.priority_only,
         )
     except (OSError, ProviderDisabled, TypeError, ValueError) as error:
         parser.exit(

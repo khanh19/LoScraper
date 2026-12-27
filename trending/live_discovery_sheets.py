@@ -7,17 +7,23 @@ import hashlib
 import json
 import os
 from dataclasses import asdict, dataclass
+from datetime import date
 from pathlib import Path
 from typing import TypeVar
 from urllib.parse import urlencode
 
 import requests
 
-from trending.live_discovery_review import public_https
+from trending.live_discovery_review import (
+    RANKED_VENUE_COUNT,
+    VENUE_REVIEW_DAYS,
+    public_https,
+)
 from trending.live_discovery_sample import CATALOG
 from trending.model import canonical
 
 CITY_TABS = {"hanoi": "Hà Nội", "hcmc": "TP.HCM", "danang": "Đà Nẵng · đề xuất"}
+HUMAN_CURATED = "Human Curated"
 RESULTS = "LoScraper Results"
 RUNS = "LoScraper Runs"
 QueueEntry = TypeVar("QueueEntry")
@@ -32,6 +38,8 @@ class Seed:
     row_id: str
     venue: str
     url: str
+    branch_address: str = ""
+    human_curated: bool = False
 
 
 def seed_rows(
@@ -49,6 +57,26 @@ def seed_rows(
     return seeds
 
 
+def human_seed_rows(
+    rows: list[list[str]], *, themes: dict[str, str], supported: set[tuple[str, str]],
+) -> list[Seed]:
+    """Accept filled review slots, including exact-address leads that need a link."""
+    cities = {tab.split(" ·")[0].casefold(): city for city, tab in CITY_TABS.items()}
+    seeds = []
+    for row in rows:
+        cells = [*row, *([""] * (19 - len(row)))]
+        city = cities.get(cells[0].strip().casefold(), "")
+        row_id = cells[1].strip()
+        label = cells[18].strip() or cells[3].strip()
+        theme = themes.get(label.casefold(), label)
+        name, address = cells[7].strip(), cells[8].strip()
+        links = (cells[5].strip(), cells[16].strip())
+        link = next((value for value in links if public_https(value)), "")
+        if row_id and (city, theme) in supported and (link or name or address):
+            seeds.append(Seed(city, theme, row_id, name, link, address, True))
+    return seeds
+
+
 def work_queue(
     seeds: list[Seed], *, limit: int, offset: int,
     priority: frozenset[tuple[str, str]] = frozenset(),
@@ -57,8 +85,8 @@ def work_queue(
     queues = []
     for city in CITY_TABS:
         city_seeds = sorted(
-            (seed for seed in seeds if seed.city == city),
-            key=lambda seed: (seed.city, seed.theme) not in priority,
+            (seed for seed in seeds if seed.city == city and seed.url),
+            key=lambda seed: ((seed.city, seed.theme) not in priority, not seed.human_curated),
         )
         urls: dict[str, Seed] = {}
         for seed in city_seeds:
@@ -188,9 +216,51 @@ class Workbook:
             ).raise_for_status()
 
 
+def reviewed_theme_rows(
+    rows: list[list[str]], *, as_of: date,
+) -> tuple[dict[tuple[str, str], set[str]], dict[tuple[str, str], set[str]]]:
+    """Read current exact-branch decisions, excluding provisional source rows."""
+    reviewed: dict[tuple[str, str], set[str]] = {}
+    verified: dict[tuple[str, str], set[str]] = {}
+    for row in rows[1:]:
+        if len(row) < 20 or row[11] not in {"Verified", "Held"}:
+            continue
+        city, theme, branch = row[0].split("|", 2) if row[0].count("|") == 2 else ("", "", "")
+        if city not in CITY_TABS or not branch or branch != row[4] or not row[18]:
+            continue
+        try:
+            review_age = (as_of - date.fromisoformat(row[18])).days
+        except ValueError:
+            continue
+        if not 0 <= review_age <= VENUE_REVIEW_DAYS:
+            continue
+        scope = (city, theme)
+        reviewed.setdefault(scope, set()).update(key.strip() for key in row[19].split(",") if key.strip())
+        if row[11] == "Verified":
+            verified.setdefault(scope, set()).add(branch)
+    return reviewed, verified
+
+
+def ready_gap_themes(
+    seeds: list[Seed], rows: list[list[str]], *, as_of: date,
+) -> list[tuple[str, str]]:
+    """Rank only incomplete themes whose workbook leads have current dispositions."""
+    reviewed, verified = reviewed_theme_rows(rows, as_of=as_of)
+    expected: dict[tuple[str, str], set[str]] = {}
+    for seed in seeds:
+        expected.setdefault((seed.city, seed.theme), set()).add(seed.row_id)
+    ready = (
+        scope for scope, required in expected.items()
+        if required <= reviewed.get(scope, set()) and len(verified.get(scope, set())) < RANKED_VENUE_COUNT
+    )
+    return sorted(ready, key=lambda scope: (-len(verified.get(scope, set())), scope))
+
+
 def prepare(
     book: Workbook, *, output: Path, week: int,
     priority: frozenset[tuple[str, str]] = frozenset(),
+    include_human_curated: bool = False,
+    review_day: date | None = None,
 ) -> None:
     """Save the complete seed snapshot and a bounded publisher fetch queue."""
     catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
@@ -210,10 +280,24 @@ def prepare(
         for city, tab in CITY_TABS.items()
         for seed in seed_rows(book.read(tab, "A6:R"), city=city, themes=aliases)
     ]
+    if include_human_curated:
+        seeds.extend(human_seed_rows(
+            book.read(HUMAN_CURATED, "A6:S"), themes=aliases, supported=supported,
+        ))
+    stable_ids = {(seed.city, seed.row_id) for seed in seeds}
+    if len(stable_ids) != len(seeds):
+        raise ValueError("The input workbook contains a duplicate row ID within a city.")
     output.mkdir(mode=0o700, exist_ok=True)
     (output / "seeds.json").write_text(
         json.dumps([asdict(seed) for seed in seeds]), encoding="utf-8"
     )
+    if review_day is not None:
+        ready = ready_gap_themes(seeds, book.read(RESULTS, "A1:T"), as_of=review_day)
+        if priority:
+            ready = [scope for scope in ready if scope in priority]
+        (output / "gap-themes.txt").write_text(
+            "".join(f"{city}:{theme}\n" for city, theme in ready[:3]), encoding="utf-8",
+        )
     with (output / "queue.jsonl").open("w", encoding="utf-8") as receipt:
         for seed in work_queue(seeds, limit=15, offset=week * 5, priority=priority):
             receipt.write(
@@ -252,9 +336,13 @@ def publish_checks(
     rows = [
         seed_result(seed, checks[(seed.city, canonical(seed.url))], day=day)
         for seed in seeds
-        if seed.row_id not in reviewed and (seed.city, canonical(seed.url)) in checks
+        if seed.url and seed.row_id not in reviewed and (seed.city, canonical(seed.url)) in checks
     ]
-    seeded_urls = {(seed.city, canonical(seed.url)) for seed in seeds}
+    rows.extend(
+        seed_result(seed, {"reason": "Human-curated branch needs a public source link."}, day=day)
+        for seed in seeds if seed.human_curated and not seed.url and seed.row_id not in reviewed
+    )
+    seeded_urls = {(seed.city, canonical(seed.url)) for seed in seeds if seed.url}
     rows.extend(
         fresh_results(
             directory / "fresh.jsonl", checks=checks, excluded=seeded_urls, day=day
@@ -269,7 +357,7 @@ def publish_checks(
         day,
         "Weekly source review",
         str(len(seeds)),
-        str(len({canonical(seed.url) for seed in seeds})),
+        str(len({canonical(seed.url) for seed in seeds if seed.url})),
         str(len(rows)),
         "0",
         str(len(rows)),
@@ -282,7 +370,8 @@ def publish_checks(
             "checked_on": day,
             "status": "awaiting_branch_and_photo_review",
             "source_manifest_sha256": hashlib.sha256(captured_manifest).hexdigest(),
-            "workbook_seeds": len(seeds),
+            "workbook_seeds": sum(not seed.human_curated for seed in seeds),
+            "human_curated_seeds": sum(seed.human_curated for seed in seeds),
             "results": [
                 {
                     "id": row[0], "city": row[1], "theme": row[2], "venue": row[3],
@@ -357,6 +446,8 @@ def main() -> None:
         "--priority", action="append", default=[], metavar="CITY:THEME",
         help="Give a city-theme pair first access to that city's source slots. May be repeated.",
     )
+    parser.add_argument("--include-human-curated", action="store_true",
+                        help="Read filled Human Curated slots in a private run.")
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--run-key")
     parser.add_argument("--day")
@@ -370,7 +461,11 @@ def main() -> None:
                 parser.error("Use CITY:THEME for each priority.")
             priority.add((city, theme))
         try:
-            prepare(book, output=args.directory, week=args.week, priority=frozenset(priority))
+            prepare(
+                book, output=args.directory, week=args.week, priority=frozenset(priority),
+                include_human_curated=args.include_human_curated,
+                review_day=date.fromisoformat(args.day) if args.day else None,
+            )
         except ValueError as error:
             parser.error(str(error))
     elif args.manifest and args.run_key and args.day:
