@@ -46,10 +46,8 @@ The first run completed four searches per city with 103 distinct links across
 websites, TikTok, Instagram, and Facebook. No paid usage was authorized by this
 command. The sample does not establish venue or itinerary readiness.
 
-The separate proposed theme catalog adds three Vietnam-focused themes each for
-bakeries, parks, museums, and shopping. These are search and editorial labels.
-Adding a label does not make a theme eligible for the feed. Each city still
-needs ten verified venues and cleared photographs to publish the theme.
+The current source queue follows the [editorial theme scope](#editorial-theme-scope).
+A theme needs ten verified local branches and cleared photographs to publish.
 
 ## Weekly edition preflight
 
