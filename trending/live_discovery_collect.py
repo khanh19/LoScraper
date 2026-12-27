@@ -193,6 +193,20 @@ def targeted_searches(*, city: str, theme: str) -> list[Search]:
     raise ValueError("Select a catalog theme offered in the chosen city.")
 
 
+def prioritize_searches(
+    weekly: list[Search], priorities: tuple[tuple[str, str], ...],
+) -> list[Search]:
+    """Use the same capped queue for priority web, social, and rotating searches."""
+    lanes = [targeted_searches(city=city, theme=theme) for city, theme in priorities]
+    targeted = [
+        search for group in zip_longest(*lanes) for search in group if search is not None
+    ]
+    unique: dict[tuple[str, str], Search] = {}
+    for search in [*targeted, *weekly]:
+        unique.setdefault((search.city, search.query.casefold()), search)
+    return list(unique.values())[:WEEKLY_SEARCH_LIMIT]
+
+
 def collect(
     path: Path,
     *,
@@ -203,6 +217,7 @@ def collect(
     theme: str = "",
     coverage: ReviewedCoverage | None = None,
     news_fallback: bool = False,
+    priorities: tuple[tuple[str, str], ...] = (),
 ) -> None:
     """Write a new receipt. Only explicitly enabled runs spend included quota."""
     searches = (
@@ -214,6 +229,10 @@ def collect(
         if city or theme:
             raise ValueError("A coverage batch applies only to the weekly queue.")
         searches = prioritize_gaps(searches, coverage=coverage, as_of=as_of)
+    if priorities:
+        if city or theme:
+            raise ValueError("Weekly priorities cannot be combined with a single targeted search.")
+        searches = prioritize_searches(searches, priorities)
     key = os.environ.get("SERPAPI_API_KEY") if execute else None
     if execute and not key and not news_fallback:
         raise ValueError("SERPAPI_API_KEY is required for live collection.")
@@ -249,11 +268,18 @@ def main() -> None:
     parser.add_argument("--coverage-batch", type=Path)
     parser.add_argument("--coverage-sha256")
     parser.add_argument("--coverage-photo-dir", type=Path)
+    parser.add_argument("--priority", action="append", default=[], metavar="CITY:THEME")
     args = parser.parse_args()
     if args.reserve < 0:
         parser.error("--reserve must be zero or greater")
     if bool(args.city) != bool(args.theme):
         parser.error("--city and --theme must be provided together")
+    priorities = []
+    for pair in args.priority:
+        city, delimiter, theme = pair.partition(":")
+        if not delimiter or not city or not theme:
+            parser.error("Use CITY:THEME for each weekly priority.")
+        priorities.append((city, theme))
     coverage = None
     if args.coverage_batch or args.coverage_sha256 or args.coverage_photo_dir:
         if not (
@@ -275,6 +301,7 @@ def main() -> None:
             theme=args.theme,
             coverage=coverage,
             news_fallback=args.news_fallback,
+            priorities=tuple(priorities),
         )
     except (OSError, ProviderDisabled, TypeError, ValueError) as error:
         parser.exit(
