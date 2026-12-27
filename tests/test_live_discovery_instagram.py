@@ -2,6 +2,7 @@
 
 import io
 import json
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -9,8 +10,13 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from trending.live_discovery_collect import collect, instagram_targets
-from trending.live_discovery_instagram import collect_hashtags, post_leads
-from trending.live_discovery_sample import Search
+from trending.live_discovery_instagram import (
+    branch_checks,
+    collect_hashtags,
+    post_leads,
+)
+from trending.live_discovery_sample import Lead, Search
+from trending.live_discovery_sheets_review import BranchDecision
 from trending.providers import ProviderDisabled
 
 DAY = date(2026, 12, 27)
@@ -20,6 +26,8 @@ class InstagramDiscoveryTests(TestCase):
     def test_weekly_default_includes_both_configured_themes_in_each_city(self) -> None:
         targets = instagram_targets([], explicit=False, as_of=DAY)
         self.assertEqual(len(targets), 6)
+        self.assertIn("cafehocbaihanoi", targets)
+        self.assertIn("cocktailbarsaigon", targets)
         for city in ("hanoi", "hcmc", "danang"):
             self.assertEqual(
                 {
@@ -29,6 +37,48 @@ class InstagramDiscoveryTests(TestCase):
                     if s.city == city
                 },
                 {"cafes-2", "bars-6"},
+            )
+
+    def test_exact_review_requires_current_post_city_and_theme_and_keeps_both_branches(
+        self,
+    ) -> None:
+        post = "https://www.instagram.com/p/example/"
+        decision = BranchDecision(
+            city_id="hanoi",
+            theme_id="cafes-2",
+            venue_id="example-branch-1",
+            display_name="Example Cafe",
+            branch_address="1 Example Street",
+            source_url=f"{post}?igsh=example",
+            branch_source_url="https://example.test/branch",
+            operating_source_url="https://example.test/hours",
+            verified_on=DAY.isoformat(),
+            source_row_ids=[],
+            status="verified_branch_theme_fit",
+            reason="Reviewed example",
+        )
+        lead = Lead(post, "Example", "", "instagram")
+        search = Search("hanoi", "cafes-2", "#cafehocbaihanoi")
+        other = replace(
+            decision, venue_id="example-branch-2", branch_address="2 Example Street"
+        )
+        checks = branch_checks((lead,), search, as_of=DAY, decisions=[decision, other])
+        self.assertEqual(
+            [check["venue_id"] for check in checks],
+            ["example-branch-1", "example-branch-2"],
+        )
+        for mismatch in (
+            replace(decision, city_id="hcmc"),
+            replace(decision, theme_id="cafes-8"),
+            replace(decision, status="held"),
+            replace(decision, verified_on="2026-01-01"),
+            replace(decision, source_url="https://www.instagram.com/p/different/"),
+        ):
+            self.assertEqual(
+                branch_checks((lead,), search, as_of=DAY, decisions=[mismatch])[0][
+                    "status"
+                ],
+                "held_needs_exact_branch_and_theme",
             )
 
     def test_targeted_run_does_not_expand_to_other_cities(self) -> None:

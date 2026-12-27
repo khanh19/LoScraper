@@ -243,7 +243,9 @@ def instagram_targets(
         rotation = (as_of - ROTATION_START).days // 7 % len(scopes)
         scopes = scopes[rotation:] + scopes[:rotation]
     for city, theme in dict.fromkeys(scopes):
-        tag = local_hashtag(city=city, prefix=configured[theme]["social_tag_prefix"]).removeprefix("#")
+        item = configured[theme]
+        prefix = item.get("weekly_hashtag_prefix", item["social_tag_prefix"])
+        tag = local_hashtag(city=city, prefix=prefix).removeprefix("#")
         if tag not in targets and len(targets) == MAX_TAGS:
             continue
         targets.setdefault(tag, []).append(Search(city, theme, f"#{tag}"))
@@ -282,13 +284,14 @@ def collect(
     if priority_only and not priorities:
         raise ValueError("Priority-only collection requires at least one city and theme.")
     branch_targets: list[Search] = []
+    reviewed_branches = []
     if branch_decisions is not None:
-        if not execute or not news_fallback or not (city or priorities):
-            raise ValueError("Branch decisions require a live free fallback and a city-theme priority.")
-        selected = frozenset([(city, theme)] if city else priorities)
-        branch_targets = branch_news_targets(
-            read_decisions(branch_decisions.read_bytes(), as_of=as_of), selected=selected,
-        )
+        if not execute or not (instagram_hashtags or (news_fallback and (city or priorities))):
+            raise ValueError("Branch decisions require live Instagram or a scoped free news search.")
+        reviewed_branches = read_decisions(branch_decisions.read_bytes(), as_of=as_of)
+        if news_fallback and (city or priorities):
+            selected = frozenset([(city, theme)] if city else priorities)
+            branch_targets = branch_news_targets(reviewed_branches, selected=selected)
     key = os.environ.get("SERPAPI_API_KEY") if execute else None
     if execute and not key and not news_fallback and not instagram_hashtags:
         raise ValueError("SERPAPI_API_KEY is required for live collection.")
@@ -309,7 +312,7 @@ def collect(
             selected_scopes = frozenset(priorities or ([(city, theme)] if city else []))
             scoped = [item for item in searches if not selected_scopes or (item.city, item.theme) in selected_scopes]
             targets = instagram_targets(scoped, explicit=bool(selected_scopes), as_of=as_of)
-            collect_hashtags(output, targets, as_of=as_of)
+            collect_hashtags(output, targets, as_of=as_of, decisions=reviewed_branches)
 
 
 def main() -> None:
@@ -327,7 +330,7 @@ def main() -> None:
     parser.add_argument(
         "--theme", default="", help="Catalog theme ID for a targeted run."
     )
-    parser.add_argument("--branch-decisions", type=Path, help="Search exact held branches with the free news fallback.")
+    parser.add_argument("--branch-decisions", type=Path, help="Reviewed branch evidence for Instagram or exact-branch news search.")
     parser.add_argument("--coverage-batch", type=Path)
     parser.add_argument("--coverage-sha256")
     parser.add_argument("--coverage-photo-dir", type=Path)

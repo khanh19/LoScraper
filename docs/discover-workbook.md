@@ -178,3 +178,11 @@ configuration and run the opt-in collector from the accounting host.
 The city on a receipt describes the query. Verify the original post, matching
 branch address and hours or theme-specific details before accepting a candidate.
 A hashtag, an original caption, and a photo link are evidence for review.
+
+The weekly tags can use a more specific local prefix than the indexed web search.
+The study-café lane uses `cafehocbai` and the cocktail lane uses `cocktailbar`,
+followed by the city slug. An Instagram lead defaults to held. To match existing
+independent review decisions, pass `--branch-decisions /private/path/decisions.json`.
+A match needs the same original post, city and theme, plus a current verified
+decision with an exact venue ID and address. The receipt records branch checks
+separately from source leads. The collector does not publish reviewed venues.

@@ -5,8 +5,9 @@ from __future__ import annotations
 import math
 import os
 import re
+from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
-from typing import TextIO
+from typing import TYPE_CHECKING, TextIO
 from urllib.parse import urlsplit
 
 from trending.engine import local_store
@@ -19,6 +20,9 @@ from trending.engine_store import (
 from trending.live_discovery_sample import Lead, Search, record
 from trending.model import parse_time
 from trending.providers import ProviderDisabled, post_platform
+
+if TYPE_CHECKING:
+    from trending.live_discovery_sheets_review import BranchDecision
 
 API = "https://api.apify.com/v2"
 ACTOR = "apify~instagram-hashtag-scraper"
@@ -227,8 +231,50 @@ def post_leads(rows: list[dict], *, tag: str, as_of: date) -> tuple[Lead, ...]:
     return tuple(result.values())[:PER_TAG_LIMIT]
 
 
+def branch_checks(
+    leads: tuple[Lead, ...],
+    search: Search,
+    *,
+    as_of: date,
+    decisions: Sequence[BranchDecision],
+) -> list[dict[str, str]]:
+    """Match independently reviewed branches by original post, city, and exact theme."""
+    current: dict[str, list[BranchDecision]] = {}
+    for item in decisions:
+        if (
+            item.city_id == search.city
+            and item.theme_id == search.theme
+            and item.status == "verified_branch_theme_fit"
+            and item.review_is_current(as_of=as_of)
+            and post_platform(item.source_url) == "instagram"
+        ):
+            post_path = urlsplit(item.source_url).path.rstrip("/")
+            current.setdefault(post_path, []).append(item)
+    checks = []
+    for lead in leads:
+        matches = current.get(urlsplit(lead.url).path.rstrip("/"), [])
+        if not matches:
+            checks.append(
+                {"url": lead.url, "status": "held_needs_exact_branch_and_theme"}
+            )
+        for decision in matches:
+            checks.append(
+                {
+                    "url": lead.url,
+                    "status": "reviewed_branch_and_theme",
+                    "venue_id": decision.venue_id,
+                    "branch_address": decision.branch_address,
+                }
+            )
+    return checks
+
+
 def collect_hashtags(
-    output: TextIO, targets: dict[str, list[Search]], *, as_of: date
+    output: TextIO,
+    targets: dict[str, list[Search]],
+    *,
+    as_of: date,
+    decisions: Sequence[BranchDecision] = (),
 ) -> None:
     """Record each tag's result for each city/theme the collector requested."""
     if not targets:
@@ -257,4 +303,7 @@ def collect_hashtags(
                 search=search,
                 leads=leads,
                 provider="apify_instagram_hashtag",
+                branch_checks=branch_checks(
+                    leads, search, as_of=as_of, decisions=decisions
+                ),
             )
