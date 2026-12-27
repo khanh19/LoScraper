@@ -517,7 +517,17 @@ python -m trending.live_discovery_commons_search 'Restaurants in Da Nang' \
   --engine category --output /private/path/commons-category-leads.json
 ```
 
-All three searches return unverified original file pages. Pass relevant links to
-the Commons evidence command and visually match them against original venue
-references. A busy response records a hold and stops the request. Neither
-mode switches endpoints or retries a throttled request.
+Use a verified branch pin to find geotagged captions that omit the venue name.
+[Commons Geosearch](https://www.mediawiki.org/wiki/API:Geosearch) returns at
+most 15 files within 90 metres per request. A geotag can describe the camera
+position, so compare the image with the branch address and signage.
+
+```sh
+python -m trending.live_discovery_commons_search '10.7859446,106.6940651' \
+  --engine nearby --output /private/path/commons-nearby-leads.json
+```
+
+Every mode returns unverified original file pages. Pass relevant links to the
+Commons evidence command and visually match them against original venue
+references. A busy response records a hold and stops the request. Each mode
+uses only its configured endpoint.

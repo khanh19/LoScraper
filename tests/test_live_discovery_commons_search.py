@@ -116,3 +116,41 @@ class LiveDiscoveryCommonsSearchTests(TestCase):
             )
             search_photos("Chợ Đống Đa", engine="rest")
         self.assertEqual(api.call_count, 1)
+
+    def test_nearby_search_keeps_file_leads_with_a_bounded_radius(self) -> None:
+        with patch("trending.live_discovery_commons_search.requests.get") as api:
+            api.return_value.__enter__.return_value.json.return_value = {
+                "query": {
+                    "geosearch": [
+                        {"ns": 6, "title": "File:Street photo.jpg"},
+                        {"ns": 6, "title": "File:Neighborhood plan.pdf"},
+                        {"ns": 0, "title": "Venue"},
+                    ]
+                }
+            }
+            leads = search_photos("10.7859446, 106.6940651", engine="nearby")
+        self.assertEqual(api.call_count, 1)
+        self.assertEqual(api.call_args.args[0], COMMONS_API)
+        self.assertEqual(
+            api.call_args.kwargs["params"],
+            {
+                "action": "query",
+                "list": "geosearch",
+                "gscoord": "10.7859446|106.6940651",
+                "gsradius": "90",
+                "gsnamespace": "6",
+                "gslimit": "15",
+                "format": "json",
+            },
+        )
+        self.assertEqual([lead.title for lead in leads], ["File:Street photo.jpg"])
+
+    def test_nearby_search_rejects_invalid_coordinates_without_a_request(self) -> None:
+        with patch("trending.live_discovery_commons_search.requests.get") as api:
+            for terms in ("10.2", "90.1,106.7", "10.2,181", "nan,100", "10,20,30"):
+                with (
+                    self.subTest(terms=terms),
+                    self.assertRaisesRegex(ValueError, "latitude,longitude"),
+                ):
+                    search_photos(terms, engine="nearby")
+        api.assert_not_called()

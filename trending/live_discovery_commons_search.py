@@ -1,4 +1,4 @@
-"""Find original Commons file-page leads by venue name, keywords or Commons category."""
+"""Find original Commons file pages by venue name, category or coordinates."""
 
 from __future__ import annotations
 
@@ -18,9 +18,10 @@ COMMONS_REST_SEARCH = "https://commons.wikimedia.org/w/rest.php/v1/search/page"
 FILE_PAGE = "https://commons.wikimedia.org/wiki/"
 RESULT_LIMIT = 15
 CATEGORY_FILE_LIMIT = 75
+NEARBY_RADIUS_METERS = 90
 QUERY_LIMIT = 160
 PHOTO_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp")
-SearchEngine = Literal["action", "rest", "category"]
+SearchEngine = Literal["action", "rest", "category", "nearby"]
 
 
 @dataclass(frozen=True)
@@ -81,6 +82,26 @@ def photo_links(titles: list[object]) -> list[PhotoLead]:
     return leads
 
 
+def nearby_search_params(terms: str) -> dict[str, str]:
+    """Use a confirmed venue pin to retrieve one block of geotagged files."""
+    error_message = "Supply latitude,longitude in decimal degrees for nearby search."
+    try:
+        latitude, longitude = (float(value) for value in terms.split(","))
+    except ValueError as error:
+        raise ValueError(error_message) from error
+    if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+        raise ValueError(error_message)
+    return {
+        "action": "query",
+        "list": "geosearch",
+        "gscoord": f"{latitude}|{longitude}",
+        "gsradius": str(NEARBY_RADIUS_METERS),
+        "gsnamespace": "6",
+        "gslimit": str(RESULT_LIMIT),
+        "format": "json",
+    }
+
+
 def search_photos(query: str, *, engine: SearchEngine = "action") -> list[PhotoLead]:
     """Query one public Commons endpoint without falling back on a throttle."""
     terms = query.strip()
@@ -95,6 +116,9 @@ def search_photos(query: str, *, engine: SearchEngine = "action") -> list[PhotoL
     if engine == "rest":
         endpoint = COMMONS_REST_SEARCH
         params = {"q": terms, "limit": str(RESULT_LIMIT)}
+    elif engine == "nearby":
+        endpoint = COMMONS_API
+        params = nearby_search_params(terms)
     elif engine == "category":
         endpoint = COMMONS_API
         params = {
@@ -128,6 +152,8 @@ def search_photos(query: str, *, engine: SearchEngine = "action") -> list[PhotoL
         return rest_file_leads(payload)
     if engine == "category":
         return action_file_leads(payload, result_key="categorymembers")
+    if engine == "nearby":
+        return action_file_leads(payload, result_key="geosearch")
     return file_leads(payload)
 
 
@@ -138,9 +164,9 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
         "--engine",
-        choices=("action", "rest", "category"),
+        choices=("action", "rest", "category", "nearby"),
         default="action",
-        help="Choose exact phrase, broader REST keywords, or a Commons category.",
+        help="Choose exact phrase, REST keywords, Commons category, or latitude,longitude.",
     )
     args = parser.parse_args()
     try:
