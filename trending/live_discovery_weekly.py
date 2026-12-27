@@ -15,7 +15,12 @@ from trending.live_discovery_photo_holds import (
     read_photo_holds,
     venue_photo_hold,
 )
-from trending.live_discovery_rank import rank_theme, read_candidates
+from trending.live_discovery_rank import (
+    BranchPhotoIndex,
+    rank_theme,
+    read_candidates,
+    reviewed_branch_photos,
+)
 from trending.live_discovery_review import (
     RANKED_VENUE_COUNT,
     ReviewedPhotoError,
@@ -136,6 +141,7 @@ def assemble_packet(
     as_of: date,
     photo_directory: Path,
     photo_hold_payload: bytes | None = None,
+    reuse_photo_payload: bytes | None = None,
 ) -> ReviewPacket:
     """Rank all supplied themes, preserve holds and freeze the exact review bytes."""
     if not photo_directory.is_dir():
@@ -145,8 +151,9 @@ def assemble_packet(
     if len(identities) != len(ordered):
         raise ValueError("Supply one evidence file for each city and theme.")
     photo_holds = read_photo_holds(photo_hold_payload) if photo_hold_payload is not None else {}
+    photos = reviewed_branch_photos(reuse_photo_payload) if reuse_photo_payload is not None else {}
     rankings = [
-        _rank_input(item, as_of=as_of, photo_holds=photo_holds, photo_directory=photo_directory)
+        _rank_input(item, as_of=as_of, photo_holds=photo_holds, photo_directory=photo_directory, photos=photos)
         for item in ordered
     ]
     editions = []
@@ -173,6 +180,8 @@ def assemble_packet(
     }
     if photo_hold_payload is not None:
         report["photo_hold_input_sha256"] = hashlib.sha256(photo_hold_payload).hexdigest()
+    if reuse_photo_payload is not None:
+        report["photo_reference_input_sha256"] = hashlib.sha256(reuse_photo_payload).hexdigest()
     if not editions:
         return ReviewPacket(None, report)
     return _attach_candidate(editions, report=report, photo_directory=photo_directory, as_of=as_of)
@@ -180,11 +189,12 @@ def assemble_packet(
 
 def _rank_input(
     item: ThemeInput, *, as_of: date, photo_holds: PhotoHolds, photo_directory: Path,
+    photos: BranchPhotoIndex,
 ) -> dict[str, object]:
     candidates = []
     rejected = []
     cache_holds = []
-    for candidate in read_candidates(item.payload):
+    for candidate in read_candidates(item.payload, photos=photos):
         hold = venue_photo_hold(candidate.venue, photo_holds)
         if hold is not None:
             rejected.append(asdict(hold))
@@ -282,6 +292,10 @@ def main() -> None:
     parser.add_argument("--theme", nargs=3, action="append", metavar=("CITY", "THEME", "FILE"), default=[])
     parser.add_argument("--plans", type=Path)
     parser.add_argument("--photo-holds", type=Path)
+    parser.add_argument(
+        "--reuse-photos-from", type=Path,
+        help="Resolve explicit same-branch photo references using this prior reviewed packet.",
+    )
     parser.add_argument("--as-of", type=date.fromisoformat, required=True)
     parser.add_argument("--photo-dir", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
@@ -293,6 +307,7 @@ def main() -> None:
             as_of=args.as_of,
             photo_directory=args.photo_dir,
             photo_hold_payload=args.photo_holds.read_bytes() if args.photo_holds else None,
+            reuse_photo_payload=args.reuse_photos_from.read_bytes() if args.reuse_photos_from else None,
         )
         args.output_dir.mkdir(mode=0o700)
         if packet.candidate is not None:

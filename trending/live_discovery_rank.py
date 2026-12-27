@@ -16,14 +16,19 @@ from trending.live_discovery_review import (
     ThemeRanking,
     ThemeVenueCheck,
     VenueEvidence,
+    check_photo_evidence,
+    check_photo_identity,
     check_venue,
     edition_record,
     menu_price_qualifies,
     rank_venue_check,
+    read_editions,
 )
 from trending.live_discovery_sample import CATALOG
 
 LIST_SIZE = 10
+PHOTO_FIELDS = ("photo_source", "photo_license", "photo_url", "photo_sha256")
+BranchPhotoIndex = dict[tuple[str, str], VenueEvidence]
 
 
 @dataclass(frozen=True)
@@ -132,14 +137,53 @@ def ranked_edition(
     ))
 
 
-def read_candidates(payload: bytes) -> list[Candidate]:
+def reviewed_branch_photos(payload: bytes) -> BranchPhotoIndex:
+    """Index the reusable photos in an earlier reviewed packet by exact city and branch."""
+    editions = read_editions(payload)
+    check_photo_identity(editions)
+    photos: BranchPhotoIndex = {}
+    for edition in editions:
+        for venue in edition.venues:
+            check_photo_evidence(venue)
+            key = (venue.city, venue.place_id)
+            previous = photos.setdefault(key, venue)
+            if any(getattr(previous, field) != getattr(venue, field) for field in PHOTO_FIELDS):
+                raise ValueError(f"{venue.place_id} has conflicting reviewed photos.")
+    return photos
+
+
+def read_candidate_venue(row: dict[str, object], *, photos: BranchPhotoIndex) -> VenueEvidence:
+    """Use a prior photo only for an explicit reference to the same city and branch."""
+    values = dict(row)
+    reuse = values.pop("reuse_reviewed_photo", False)
+    if type(reuse) is not bool:
+        raise ValueError("reuse_reviewed_photo must be a boolean.")
+    if reuse:
+        if any(field in values for field in PHOTO_FIELDS):
+            raise ValueError("Use either a reviewed photo reference or explicit photo fields.")
+        city, place_id = values.get("city"), values.get("place_id")
+        if not isinstance(city, str) or not isinstance(place_id, str) or (city, place_id) not in photos:
+            raise ValueError("A reviewed photo reference must match an exact city and branch in the prior packet.")
+        previous = photos[(city, place_id)]
+        values.update((field, getattr(previous, field)) for field in PHOTO_FIELDS)
+    fields = {
+        name: values.get(name) for name in (
+            "place_id", "city", "branch_source", "operating_source", *PHOTO_FIELDS,
+        )
+    }
+    if not all(isinstance(value, str) for value in fields.values()) or values.keys() != fields.keys():
+        raise ValueError("Expected all exact venue evidence fields.")
+    return VenueEvidence(**{name: str(value) for name, value in fields.items()})
+
+
+def read_candidates(payload: bytes, *, photos: BranchPhotoIndex | None = None) -> list[Candidate]:
     """Decode reviewed venue and publisher evidence from a local candidate file."""
     rows = json.loads(payload)
     if not isinstance(rows, list):
         raise TypeError("Expected an array of reviewed venue candidates.")
     return [
         Candidate(
-            venue=VenueEvidence(**row["venue"]),
+            venue=read_candidate_venue(row["venue"], photos=photos or {}),
             reviewed_on=row["reviewed_on"],
             theme_evidence_url=row["theme_evidence_url"],
             independent=row["independent"],
