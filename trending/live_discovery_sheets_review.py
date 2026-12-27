@@ -1,0 +1,146 @@
+"""Write reviewed exact branch and theme decisions to the machine-owned workbook tab."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from dataclasses import asdict, dataclass
+from datetime import date
+from pathlib import Path
+
+from trending.live_discovery_photo_audit import DEFAULT_IMAGE_HOSTS, audit_venues
+from trending.live_discovery_review import (
+    VENUE_REVIEW_DAYS,
+    VenueEvidence,
+    check_venue,
+    public_https,
+)
+from trending.live_discovery_sample import CATALOG
+from trending.live_discovery_sheets import CITY_TABS, RESULTS, Workbook, upsert_rows
+
+
+@dataclass(frozen=True, kw_only=True)
+class BranchDecision:
+    """Carry separately reviewed theme evidence and an exact venue photo."""
+
+    city_id: str
+    theme_id: str
+    venue_id: str
+    display_name: str
+    branch_address: str
+    source_url: str
+    branch_source_url: str
+    operating_source_url: str
+    photo_url: str
+    photo_source_url: str
+    photo_license_url: str
+    photo_credit: str
+    photo_sha256: str
+    verified_on: str
+    source_row_ids: list[str]
+    status: str
+    reason: str
+    photo_original_url: str | None = None
+
+    @property
+    def key(self) -> str:
+        """Derive the stable result ID from the exact branch and theme."""
+        return f"{self.city_id}|{self.theme_id}|{self.venue_id}"
+
+    def venue(self) -> VenueEvidence:
+        """Map the reviewed decision to the same live photo checks used for releases."""
+        return VenueEvidence(
+            place_id=self.venue_id, city=self.city_id, branch_source=self.branch_source_url,
+            operating_source=self.operating_source_url, photo_source=self.photo_source_url,
+            photo_license=self.photo_license_url, photo_url=self.photo_url, photo_sha256=self.photo_sha256,
+            photo_original_url=self.photo_original_url,
+        )
+
+    def result_row(self, *, checked_on: date, hold_reason: str | None) -> list[str]:
+        """Keep the existing Results columns and machine-owned status vocabulary."""
+        return [
+            self.key, CITY_TABS[self.city_id].split(" ·")[0], self.theme_id,
+            self.display_name, self.venue_id, self.source_row_ids[0] if self.source_row_ids else "",
+            self.branch_source_url, self.operating_source_url, self.photo_source_url, self.photo_license_url,
+            checked_on.isoformat(), "Held" if hold_reason else "Verified", hold_reason or self.reason,
+        ]
+
+
+def read_decisions(payload: bytes, *, as_of: date) -> list[BranchDecision]:
+    """Validate exact stable IDs and current editorial evidence before live checks."""
+    catalog = json.loads(CATALOG.read_bytes())
+    themes = {(city, theme["id"]) for theme in catalog["themes"] for city in theme["cities"]}
+    rows = json.loads(payload)
+    if not isinstance(rows, list):
+        raise TypeError("Expected an array of reviewed venue decisions.")
+    decisions: dict[str, BranchDecision] = {}
+    for raw in rows:
+        row = dict(raw)
+        key = row.pop("result_id", None)
+        decision = BranchDecision(**row)
+        if key != decision.key or (decision.city_id, decision.theme_id) not in themes:
+            raise ValueError("A venue decision needs an exact stable key in the approved catalog.")
+        if decision.key in decisions or "|" in decision.venue_id:
+            raise ValueError("Duplicate or ambiguous exact venue ID in reviewed results.")
+        age = (as_of - date.fromisoformat(decision.verified_on)).days
+        if not (
+            decision.status == "verified_branch_theme_fit"
+            and 0 <= age <= VENUE_REVIEW_DAYS
+            and all(isinstance(value, str) and value.strip() for value in (
+                decision.display_name, decision.branch_address, decision.photo_credit, decision.reason,
+            ))
+            and public_https(decision.source_url)
+            and isinstance(decision.source_row_ids, list)
+            and all(isinstance(value, str) and value.strip() for value in decision.source_row_ids)
+        ):
+            raise ValueError("A venue decision needs current theme evidence and review details.")
+        check_venue(decision.venue(), city=decision.city_id)
+        decisions[decision.key] = decision
+    return list(decisions.values())
+
+
+def sync_decisions(
+    book: Workbook, decisions: list[BranchDecision], *, as_of: date,
+    allowed_hosts: frozenset[str], evidence_path: Path,
+) -> None:
+    """Check each asset once, then upsert the current evidence for every theme."""
+    venues = {(item.venue_id, item.photo_url, item.photo_sha256): item.venue() for item in decisions}
+    checks = {
+        (check.place_id, check.url, check.sha256): check
+        for check in audit_venues(venues.values(), allowed_hosts=allowed_hosts)
+    }
+    rows = []
+    evidence = []
+    for decision in decisions:
+        check = checks[(decision.venue_id, decision.photo_url, decision.photo_sha256)]
+        rows.append(decision.result_row(checked_on=as_of, hold_reason=check.reason))
+        evidence.append({
+            **asdict(decision), "result_id": decision.key,
+            "live_status": check.status, "live_hold": check.reason, "live_checked_on": as_of.isoformat(),
+        })
+    evidence_path.write_text(json.dumps(evidence, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    book.write({RESULTS: upsert_rows(book.read(RESULTS, "A1:M"), rows)})
+
+
+def main() -> None:
+    """Sync an explicit reviewed evidence artifact using the configured workbook identity."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("decisions", type=Path)
+    parser.add_argument("--day", type=date.fromisoformat, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--allow-host", action="append", default=[])
+    args = parser.parse_args()
+    try:
+        decisions = read_decisions(args.decisions.read_bytes(), as_of=args.day)
+        book = Workbook(os.environ["DISCOVER_SHEET_ID"], os.environ["DISCOVER_SHEET_TOKEN"])
+        sync_decisions(
+            book, decisions, as_of=args.day, allowed_hosts=DEFAULT_IMAGE_HOSTS.union(args.allow_host),
+            evidence_path=args.output,
+        )
+    except (OSError, TypeError, ValueError) as error:
+        parser.error(str(error))
+
+
+if __name__ == "__main__":
+    main()

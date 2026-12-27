@@ -1,0 +1,59 @@
+"""Verify exact reviewed workbook IDs and retry-safe result coordinates."""
+
+import json
+from datetime import date
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import Mock, patch
+
+from trending.live_discovery_photo_audit import PhotoCheck
+from trending.live_discovery_sheets import RESULTS
+from trending.live_discovery_sheets_review import read_decisions, sync_decisions
+
+DAY = date(2026, 12, 27)
+PHOTO = "https://example.org/venue-photo.jpg"
+DIGEST = "a" * 64
+
+
+def decision(theme: str) -> dict[str, object]:
+    """Represent one exact branch reviewed for its own theme."""
+    return {
+        "result_id": f"hanoi|{theme}|venue-1",
+        "city_id": "hanoi", "theme_id": theme, "venue_id": "venue-1",
+        "display_name": "Venue One", "branch_address": "1 Example Street",
+        "source_url": "https://example.org/independent", "branch_source_url": "https://example.org/branch",
+        "operating_source_url": "https://example.org/hours", "photo_url": PHOTO,
+        "photo_source_url": "https://example.org/creator", "photo_license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "photo_credit": "Creator", "photo_sha256": DIGEST, "verified_on": DAY.isoformat(),
+        "source_row_ids": ["HN-NH-09-1"], "status": "verified_branch_theme_fit", "reason": "Exact branch review.",
+    }
+
+
+class ReviewedWorkbookTests(TestCase):
+    def test_exact_ids_replay_and_one_live_check_for_a_shared_branch_photo(self) -> None:
+        decisions = read_decisions(
+            json.dumps([decision("restaurants-9"), decision("restaurants-1")]).encode(), as_of=DAY,
+        )
+        book = Mock()
+        book.read.return_value = [["Result key"]]
+        with TemporaryDirectory() as directory, patch("trending.live_discovery_sheets_review.audit_venues") as audit:
+            output = Path(directory) / "review.json"
+            audit.return_value = [PhotoCheck("venue-1", PHOTO, DIGEST, "verified")]
+            sync_decisions(book, decisions, as_of=DAY, allowed_hosts=frozenset({"example.org"}), evidence_path=output)
+            image_inputs = list(audit.call_args.args[0])
+            self.assertEqual(len(image_inputs), 1)
+            initial = book.write.call_args.args[0]
+            book.read.return_value = [["Result key"], *(row for _, row in initial[RESULTS])]
+            sync_decisions(book, decisions, as_of=DAY, allowed_hosts=frozenset({"example.org"}), evidence_path=output)
+            self.assertEqual(book.write.call_args.args[0], initial)
+            evidence = json.loads(output.read_bytes())
+            self.assertEqual({row["result_id"] for row in evidence}, {row[0] for _, row in initial[RESULTS]})
+            self.assertTrue(all(row["live_status"] == "verified" for row in evidence))
+
+    def test_invalid_key_and_duplicate_rows_fail_before_any_write(self) -> None:
+        original = decision("restaurants-9")
+        invalid = {**original, "result_id": "hcmc|restaurants-9|venue-1"}
+        for rows in ([invalid], [original, original]):
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                read_decisions(json.dumps(rows).encode(), as_of=DAY)

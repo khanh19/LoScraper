@@ -82,6 +82,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     permissions:
+      actions: read
       contents: read
       id-token: write
     steps:
@@ -96,6 +97,13 @@ jobs:
         with:
           name: discover-workbook-receipts
           path: workbook
+      - uses: actions/download-artifact@v4
+        if: vars.DISCOVER_REVIEW_EVIDENCE_RUN != ''
+        with:
+          name: discover-reviewed-evidence
+          run-id: ${{ vars.DISCOVER_REVIEW_EVIDENCE_RUN }}
+          github-token: ${{ github.token }}
+          path: evidence
       - id: sheets
         uses: google-github-actions/auth@v3
         with:
@@ -109,15 +117,26 @@ jobs:
           DISCOVER_SHEET_ID: ${{ vars.DISCOVER_SHEET_ID }}
           DISCOVER_SHEET_TOKEN: ${{ steps.sheets.outputs.access_token }}
           WORKBOOK_RUN: ${{ github.run_id }}
+          DISCOVER_PHOTO_HOSTS: ${{ vars.DISCOVER_PHOTO_HOSTS }}
         run: |
           python -m trending.live_discovery_sheets sync workbook \
             --manifest workbook/source-checks/manifest.jsonl --run-key "$WORKBOOK_RUN" \
             --day "$(cat workbook/checked-date.txt)"
+          if [[ -f evidence/venue-decisions.json ]]; then
+            hosts=()
+            while IFS= read -r host; do
+              if [[ -n "$host" ]]; then hosts+=(--allow-host "$host"); fi
+            done <<< "$DISCOVER_PHOTO_HOSTS"
+            python -m trending.live_discovery_sheets_review evidence/venue-decisions.json "${hosts[@]}" \
+              --day "$(cat workbook/checked-date.txt)" --output workbook/reviewed-venue-evidence.json
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: discover-review-intake
-          path: workbook/review-intake.json
+          path: |
+            workbook/review-intake.json
+            workbook/reviewed-venue-evidence.json
           if-no-files-found: warn
           retention-days: 14
   review:

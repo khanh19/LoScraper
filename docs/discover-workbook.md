@@ -71,6 +71,10 @@ whose immutable `discover-reviewed-evidence` artifact contains:
 - `photos/` with the reviewed photos named by SHA-256.
 - `previous-approved.json` when there is an earlier approved batch. Set
   `DISCOVER_APPROVED_BATCH_SHA256` to the digest from its approval record.
+- Optional `venue-decisions.json` with reviewed branch-theme decisions.
+  The workbook rechecks each distinct photo once and writes current outcomes
+  to Results by `city|theme|venue`. The review artifact keeps the exact
+  display and original URLs, attribution, license, dates, and hold reasons.
 
 The Monday job builds the digest-pinned review packet, checks live photo
 bytes, and attaches the result even when an audit finds a gap. The previous
