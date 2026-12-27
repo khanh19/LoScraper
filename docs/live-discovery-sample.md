@@ -331,11 +331,12 @@ per category and separate social and web searches for Gen Z Plans. Catalog
 entries contain theme labels. Provider results supply the venue and Plan
 leads.
 
-Each week a different category or Plan source type moves to the front.
-Without a coverage batch, the first three searches cover the same lane in all three cities, and the
-first city rotates when a lane comes back around. Even with only three
-searches above the reserve, all nine lanes get a turn. The metered fallback
-uses the deferred queue in the same order.
+Every fifth week the first slot rotates through the six city and Plan source
+pairs. In the other weeks the first slot rotates through all 180 city and
+theme pairs, interleaving cities and categories. With one search above the
+reserve every week, all 180 themes receive a turn within 225 weeks. With more
+quota, the other 14 slots still cover the rest of the weekly lanes. The
+metered fallback uses the deferred queue in the same order.
 
 The **Discover source collection** workflow runs on Monday at 07:00 Vietnam
 time and accepts a manual dispatch. It starts in plan-only mode. To fetch
@@ -348,7 +349,7 @@ artifact before rerunning a live dispatch. The run stops on a provider
 failure and retains its receipt.
 
 For a local catch-up run, pin the reviewed candidate and its photo cache.
-The queue keeps all 15 searches and moves uncovered city-category combinations
+The queue keeps all 15 searches and moves uncovered city-theme combinations
 and cities with fewer than six Plans to the front. The rotation still orders
 each group. A mismatched digest or invalid reviewed evidence stops the run
 before provider calls. The same free-search reserve applies with `--execute`.

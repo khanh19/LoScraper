@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from trending.live_discovery_collect import (
     CATEGORIES,
+    PLAN_PRIORITY_INTERVAL,
     WEEKLY_LANES,
     WEEKLY_SEARCH_LIMIT,
     ReviewedCoverage,
@@ -74,10 +75,7 @@ class LiveDiscoveryCollectTests(TestCase):
         self.assertEqual(len(current), WEEKLY_SEARCH_LIMIT)
         self.assertEqual(len(set(current)), WEEKLY_SEARCH_LIMIT)
         catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
-        categories = {
-            item["id"]: item["category"]
-            for item in catalog["themes"]
-        }
+        categories = {item["id"]: item["category"] for item in catalog["themes"]}
         for city in CITY_NAMES:
             themes = [item.theme for item in current if item.city == city]
             self.assertEqual(
@@ -89,28 +87,24 @@ class LiveDiscoveryCollectTests(TestCase):
             )
         self.assertNotEqual(current[:3], following[:3])
 
-    def test_scarce_quota_rotates_every_lane_and_included_city(self) -> None:
+    def test_one_available_search_reaches_every_theme_and_plan_lane(self) -> None:
         catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
-        categories = {
-            item["id"]: item["category"]
-            for item in catalog["themes"]
+        expected_themes = {
+            (city, item["id"]) for item in catalog["themes"] for city in item["cities"]
         }
-        offered_lanes: list[str] = []
-        for offset in range(WEEKLY_LANES):
-            day = AS_OF + timedelta(weeks=offset)
-            current = weekly_searches(as_of=day)
-            following = weekly_searches(as_of=day + timedelta(weeks=WEEKLY_LANES))
-            leading = {categories.get(item.theme, item.theme) for item in current[:3]}
-            self.assertEqual(len(leading), 1)
-            offered_lanes.extend(leading)
-            self.assertEqual({item.city for item in current[:3]}, set(CITY_NAMES))
-            self.assertNotEqual(current[0].city, following[0].city)
-            if leading.intersection(CATEGORIES):
-                self.assertNotEqual(
-                    {item.theme for item in current[:3]},
-                    {item.theme for item in following[:3]},
-                )
-        self.assertCountEqual(offered_lanes, (*CATEGORIES, "plans-social", "plans-web"))
+        expected_plans = {
+            (city, lane)
+            for city in CITY_NAMES
+            for lane in ("plans-social", "plans-web")
+        }
+        theme_weeks = PLAN_PRIORITY_INTERVAL - 1
+        groups = (len(expected_themes) + theme_weeks - 1) // theme_weeks
+        submitted = {
+            (search.city, search.theme)
+            for offset in range(groups * PLAN_PRIORITY_INTERVAL)
+            for search in weekly_searches(as_of=AS_OF + timedelta(weeks=offset))[:1]
+        }
+        self.assertEqual(submitted, expected_themes | expected_plans)
 
     def test_reviewed_gaps_move_first_without_removing_existing_lanes(self) -> None:
         rotation = [
@@ -118,20 +112,15 @@ class LiveDiscoveryCollectTests(TestCase):
             Search("danang", "cafes-1", "missing cafe"),
             Search("danang", "plans-web", "missing plan"),
             Search("hcmc", "restaurants-1", "covered restaurant"),
+            Search("hcmc", "restaurants-2", "uncovered theme in covered category"),
             Search("hanoi", "cafes-1", "missing cafe"),
         ]
-        report = {
-            "missing_theme_categories_by_city": {
-                "hanoi": ["cafe"],
-                "hcmc": [],
-                "danang": ["cafe"],
-            },
-            "plans_by_city": {"hanoi": 6, "hcmc": 6, "danang": 5},
-        }
+        payload = b'[{"kind":"theme","city":"hcmc","key":"restaurants-1","venues":[]}]'
+        report = {"plans_by_city": {"hanoi": 6, "hcmc": 6, "danang": 5}}
         with TemporaryDirectory() as directory:
             root = Path(directory)
             batch = root / "batch.json"
-            batch.write_bytes(b"reviewed bytes")
+            batch.write_bytes(payload)
             coverage = ReviewedCoverage(
                 batch, hashlib.sha256(batch.read_bytes()).hexdigest(), root
             )
@@ -140,10 +129,11 @@ class LiveDiscoveryCollectTests(TestCase):
             ) as review:
                 queue = prioritize_gaps(rotation, coverage=coverage, as_of=AS_OF)
         self.assertEqual(
-            queue, [rotation[1], rotation[2], rotation[4], rotation[0], rotation[3]]
+            queue,
+            [rotation[index] for index in (1, 2, 4, 5, 0, 3)],
         )
         review.assert_called_once_with(
-            b"reviewed bytes",
+            payload,
             photo_directory=root,
             as_of=AS_OF,
             require_theme_ranking=True,
