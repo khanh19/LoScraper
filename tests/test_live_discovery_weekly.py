@@ -40,6 +40,7 @@ class LiveDiscoveryWeeklyTests(unittest.TestCase):
         self.assertEqual(packet.report["status"], "no_candidate_editions")
         self.assertEqual(packet.report["theme_rankings"], [{
             "city": "hanoi", "theme": "restaurants-1", "as_of": "2026-12-26", "eligible_count": 1,
+            "eligible_venue_ids": ["venue-0"],
             "held_count": 0, "status": "insufficient_verified_venues",
             "input_sha256": hashlib.sha256(source).hexdigest(),
         }])

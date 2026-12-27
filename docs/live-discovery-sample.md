@@ -115,6 +115,9 @@ and the ceiling on the current Vietnam calendar date.
 
 Run `python -m trending.live_discovery_rank candidates.json --city hanoi
 --theme restaurants-1 --as-of YYYY-MM-DD` for a reviewed city and theme.
+The review report lists every eligible branch ID in rank order, including
+when the theme still needs more venues. Compare these IDs when sourcing the
+next branches or reviewing changes across weekly reports.
 Each input row supplies the same venue evidence as batch preflight, a review
 date, a theme evidence link, an independence classification, and mentions
 with source URL, reviewed independent publisher ID, and original publication

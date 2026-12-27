@@ -74,6 +74,7 @@ def rank_theme(
         "theme": theme,
         "as_of": as_of.isoformat(),
         "eligible_count": len(ranked),
+        "eligible_venue_ids": [candidate.venue.place_id for _, candidate in ranked],
         "held_count": len(holds),
         "edition": edition,
         "status": "awaiting_review" if edition else "insufficient_verified_venues",

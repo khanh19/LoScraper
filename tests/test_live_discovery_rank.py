@@ -38,6 +38,7 @@ class LiveDiscoveryRankTests(unittest.TestCase):
         rows = [candidate(str(index)) for index in range(9)] + [candidate("old", reviewed_on="2026-11-25")]
         result = rank_theme(rows, city="hanoi", theme="restaurants-1", as_of=TODAY)
         self.assertEqual(result["eligible_count"], 9)
+        self.assertEqual(result["eligible_venue_ids"], [str(index) for index in range(9)])
         self.assertIsNone(result["edition"])
         self.assertEqual(result["venue_holds"], [{
             "place_id": "old", "reason": "current_branch_review_and_mention_required",
@@ -76,6 +77,7 @@ class LiveDiscoveryRankTests(unittest.TestCase):
         first = rank_theme(rows, city="hanoi", theme="restaurants-1", as_of=TODAY)
         second = rank_theme(list(reversed(rows)), city="hanoi", theme="restaurants-1", as_of=TODAY)
         self.assertEqual(first, second)
+        self.assertEqual(first["eligible_venue_ids"], [str(index) for index in range(10)] + ["chain"])
         edition = first["edition"]
         assert isinstance(edition, dict)
         self.assertNotIn("chain", {venue["place_id"] for venue in edition["venues"]})
