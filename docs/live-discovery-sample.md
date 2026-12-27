@@ -545,7 +545,10 @@ uses only its configured endpoint.
 
 Batch preflight checks that a Commons upload or thumbnail names the same file
 as its original Commons page. For Flickr images, it checks the original photo
-ID, including Commons imports whose file title contains that ID. For a
+ID, including Commons imports whose file title contains that ID. When the
+original is on Flickr, the live audit also checks its current image record
+for the reviewed display file, credited creator, and exact commercial reuse
+grant. For a
 YouTube still, the image URL and the original watch, Shorts, or share URL
 must identify the same video. The live photo audit checks the source and
 license before fetching. The reviewer still checks the branch, credit and

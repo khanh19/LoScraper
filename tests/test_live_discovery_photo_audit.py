@@ -13,6 +13,7 @@ from unittest.mock import call, patch
 from PIL import Image
 
 from trending.http import FetchError
+from trending.live_discovery_flickr import FLICKR_PAGE_LIMIT
 from trending.live_discovery_panoramax import ITEM_METADATA_LIMIT, PANORAMAX_LICENSE
 from trending.live_discovery_photo_audit import (
     DEFAULT_IMAGE_HOSTS,
@@ -37,6 +38,10 @@ PANORAMAX_PROPERTIES = {
     "geovisio:status": "ready",
     "geovisio:producer": "Test photographer",
 }
+FLICKR_IMAGE = "https://live.staticflickr.com/65535/12345678_aabbcc_b.jpg"
+FLICKR_SOURCE = "https://www.flickr.com/photos/12345678@N02/12345678/"
+FLICKR_ORIGINAL = "https://www.flickr.com/photos/test-photographer/12345678/"
+FLICKR_LICENSE = "https://creativecommons.org/licenses/by-sa/2.0/"
 
 
 def reviewed_venue(photo: bytes, *, url: str = PHOTO) -> VenueEvidence:
@@ -52,6 +57,19 @@ def reviewed_venue(photo: bytes, *, url: str = PHOTO) -> VenueEvidence:
         url,
         sha256(photo).hexdigest(),
     )
+
+
+def flickr_source_payload(**overrides: object) -> bytes:
+    """Represent the published Flickr record for the same photo ID."""
+    image = {
+        "@type": "ImageObject",
+        "acquireLicensePage": FLICKR_ORIGINAL,
+        "contentUrl": FLICKR_IMAGE,
+        "creator": {"name": "Test photographer"},
+        "license": FLICKR_LICENSE,
+    }
+    data = json.dumps({"@graph": [{**image, **overrides}]})
+    return f'<script type="application/ld+json">{data}</script>'.encode()
 
 
 class LivePhotoAuditTests(TestCase):
@@ -201,6 +219,49 @@ class LivePhotoAuditTests(TestCase):
             checks = audit_venues([first, second], allowed_hosts=DEFAULT_IMAGE_HOSTS)
         self.assertEqual([check.reason for check in checks], ["photo_source_throttled", "photo_source_throttled"])
         fetch.assert_called_once_with(PANORAMAX_SOURCE, byte_limit=ITEM_METADATA_LIMIT)
+
+    def test_flickr_checks_the_live_license_before_the_reviewed_bytes(self) -> None:
+        with BytesIO() as buffer:
+            Image.new("RGB", (2, 2)).save(buffer, format="JPEG")
+            photo = buffer.getvalue()
+        venue = replace(
+            reviewed_venue(photo, url=FLICKR_IMAGE), photo_source=FLICKR_SOURCE,
+            photo_license=f"{FLICKR_LICENSE}deed.en",
+        )
+        with (
+            patch("trending.live_discovery_photo_audit.public_url"),
+            patch(
+                "trending.live_discovery_photo_audit.fetch_photo",
+                side_effect=[flickr_source_payload(), photo],
+            ) as fetch,
+        ):
+            result = check_photo(venue, allowed_hosts=DEFAULT_IMAGE_HOSTS)
+        self.assertEqual(result.status, "verified")
+        self.assertEqual(fetch.call_args_list, [
+            call(FLICKR_SOURCE, byte_limit=FLICKR_PAGE_LIMIT), call(FLICKR_IMAGE),
+        ])
+
+    def test_flickr_holds_incomplete_or_changed_live_grant(self) -> None:
+        venue = replace(
+            reviewed_venue(b"reviewed photo", url=FLICKR_IMAGE), photo_source=FLICKR_SOURCE,
+            photo_license=FLICKR_LICENSE,
+        )
+        cases = (
+            flickr_source_payload(license="https://creativecommons.org/licenses/by-nc/2.0/"),
+            flickr_source_payload(acquireLicensePage=FLICKR_ORIGINAL.replace("12345678", "76543210")),
+            flickr_source_payload(contentUrl=FLICKR_IMAGE.replace("aabbcc", "ccbbaa")),
+            flickr_source_payload(creator={"name": " "}),
+            flickr_source_payload(acquireLicensePage="https://["),
+        )
+        for body in cases:
+            with (
+                self.subTest(body=body),
+                patch("trending.live_discovery_photo_audit.public_url"),
+                patch("trending.live_discovery_photo_audit.fetch_photo", return_value=body) as fetch,
+            ):
+                result = check_photo(venue, allowed_hosts=DEFAULT_IMAGE_HOSTS)
+            self.assertEqual(result.reason, "unverified_photo_source")
+            fetch.assert_called_once_with(FLICKR_SOURCE, byte_limit=FLICKR_PAGE_LIMIT)
 
     def test_photographer_preview_requires_matching_live_cc_by_grant(self) -> None:
         source = "https://foto.wuestenigel.com/venue-photo/"

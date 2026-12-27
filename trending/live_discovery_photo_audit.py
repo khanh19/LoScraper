@@ -18,6 +18,11 @@ from requests import RequestException
 
 from trending.http import FetchError, fetch_failure_reason, public_url
 from trending.live_discovery_commons import PHOTO_FORMATS, cache_photo, fetch_photo
+from trending.live_discovery_flickr import (
+    FLICKR_PAGE_HOSTS,
+    FLICKR_PAGE_LIMIT,
+    flickr_grant_matches,
+)
 from trending.live_discovery_panoramax import (
     ITEM_METADATA_LIMIT,
     PANORAMAX_IMAGE_HOSTS,
@@ -63,19 +68,42 @@ class PhotoCheck:
 
 def check_live_grant(venue: VenueEvidence) -> str | None:
     """Require the original provider's current grant before loading image bytes."""
+    source = urlsplit(venue.photo_source)
+    flickr = source.hostname in FLICKR_PAGE_HOSTS
+    if source.hostname != source.netloc:
+        return "unverified_photo_source"
     try:
         public_url(venue.photo_source)
-        payload = fetch_photo(venue.photo_source, byte_limit=ITEM_METADATA_LIMIT)
+        payload = fetch_photo(
+            venue.photo_source,
+            byte_limit=FLICKR_PAGE_LIMIT if flickr else ITEM_METADATA_LIMIT,
+        )
     except (FetchError, RequestException) as error:
         reason = fetch_failure_reason(error)
         return "photo_source_throttled" if reason == "photo_http_429" else reason
+    if flickr:
+        matches = flickr_grant_matches(
+            payload, source_url=venue.photo_source, image_url=venue.photo_url,
+            reviewed_license=venue.photo_license,
+        )
+        return None if matches else "unverified_photo_source"
     matches_grant = (
         photographer_grant_matches
-        if urlsplit(venue.photo_source).hostname == PHOTOGRAPHER_HOST
+        if source.hostname == PHOTOGRAPHER_HOST
         else panoramax_grant_matches
     )
     if not matches_grant(payload, source_url=venue.photo_source, image_url=venue.photo_url):
         return "unverified_photo_source"
+    return None
+
+
+def live_grant_host(venue: VenueEvidence) -> str | None:
+    """Group equivalent source hosts into a single rate limit."""
+    source_host = urlsplit(venue.photo_source).hostname
+    if source_host in FLICKR_PAGE_HOSTS:
+        return "www.flickr.com"
+    if source_host in {PANORAMAX_SOURCE_HOST, PHOTOGRAPHER_HOST}:
+        return source_host
     return None
 
 
@@ -101,7 +129,7 @@ def check_photo(
         return PhotoCheck(
             venue.place_id, url, venue.photo_sha256, "held", "photo_source_mismatch"
         )
-    if host in IMAGE_HOSTS_WITH_LIVE_GRANTS and (reason := check_live_grant(venue)) is not None:
+    if live_grant_host(venue) and (reason := check_live_grant(venue)) is not None:
         return PhotoCheck(venue.place_id, url, venue.photo_sha256, "held", reason)
     try:
         # Validate the destination without changing the reviewed path or query.
@@ -221,7 +249,7 @@ def audit_venues(
     last_request: dict[str | None, float] = {}
     for venue in venues:
         host = urlsplit(venue.photo_url).hostname
-        source_host = PANORAMAX_SOURCE_HOST if host in PANORAMAX_IMAGE_HOSTS else host
+        source_host = live_grant_host(venue) or host
         if host in throttled or source_host in throttled:
             checks.append(
                 PhotoCheck(
