@@ -69,7 +69,7 @@ class ReviewedWorkbookTests(TestCase):
             )
             self.assertEqual(metadata["Display photo URL"], PHOTO)
             self.assertEqual(metadata["Photo credit"], "Creator")
-            self.assertEqual(metadata["Theme verified on"], DAY.isoformat())
+            self.assertEqual(metadata["Theme reviewed on"], DAY.isoformat())
             self.assertEqual(metadata["Workbook lead IDs"], "HN-NH-09-1")
             book.read.side_effect = [[rows[0]], [row[:13] for row in rows]]
             sync_decisions(
@@ -111,3 +111,30 @@ class ReviewedWorkbookTests(TestCase):
         for rows in ([invalid], [original, original]):
             with self.subTest(rows=rows), self.assertRaises(ValueError):
                 read_decisions(json.dumps(rows).encode(), as_of=DAY)
+
+    def test_review_holds_keep_the_exact_result_id_without_fetching_a_missing_photo(self) -> None:
+        original = decision("restaurants-9")
+        hold = {key: value for key, value in original.items() if not key.startswith("photo_")}
+        hold.update(status="held", reason="Exact branch has no photo cleared for reuse.")
+        book = Mock()
+        old_row = [original["result_id"], *([""] * 12)]
+        book.read.side_effect = [[SOURCE_HEADER], [SOURCE_HEADER, old_row]]
+        with (
+            TemporaryDirectory() as directory,
+            patch("trending.live_discovery_sheets_review.audit_venues", return_value=[]) as audit,
+        ):
+            output = Path(directory) / "review.json"
+            sync_decisions(
+                book, read_decisions(json.dumps([hold]).encode(), as_of=DAY), as_of=DAY,
+                allowed_hosts=frozenset({"example.org"}), evidence_path=output,
+            )
+            self.assertEqual(list(audit.call_args.args[0]), [])
+            _, (row_number, result) = book.write.call_args.args[0][RESULTS]
+            self.assertEqual(row_number, 2)
+            self.assertEqual(result[0], original["result_id"])
+            self.assertEqual(result[11:13], ["Held", hold["reason"]])
+            [evidence] = json.loads(output.read_bytes())
+            self.assertEqual(evidence["live_status"], "not_checked")
+            self.assertIsNone(evidence["live_checked_on"])
+        with self.assertRaises(ValueError):
+            read_decisions(json.dumps([{**hold, "status": original["status"]}]).encode(), as_of=DAY)

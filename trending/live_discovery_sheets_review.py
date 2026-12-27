@@ -8,6 +8,7 @@ import os
 from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
+from typing import Literal
 
 from trending.live_discovery_photo_audit import DEFAULT_IMAGE_HOSTS, audit_venues
 from trending.live_discovery_review import (
@@ -26,14 +27,14 @@ REVIEW_COLUMNS = (
     "Display photo URL",
     "Original photo file URL",
     "Photo credit",
-    "Theme verified on",
+    "Theme reviewed on",
     "Workbook lead IDs",
 )
 
 
 @dataclass(frozen=True, kw_only=True)
 class BranchDecision:
-    """Carry separately reviewed theme evidence and an exact venue photo."""
+    """Record an exact branch's evidence or the reason it is held."""
 
     city_id: str
     theme_id: str
@@ -43,15 +44,15 @@ class BranchDecision:
     source_url: str
     branch_source_url: str
     operating_source_url: str
-    photo_url: str
-    photo_source_url: str
-    photo_license_url: str
-    photo_credit: str
-    photo_sha256: str
     verified_on: str
     source_row_ids: list[str]
-    status: str
+    status: Literal["verified_branch_theme_fit", "held"]
     reason: str
+    photo_url: str = ""
+    photo_source_url: str = ""
+    photo_license_url: str = ""
+    photo_credit: str = ""
+    photo_sha256: str = ""
     photo_original_url: str | None = None
 
     @property
@@ -108,23 +109,39 @@ def read_decisions(payload: bytes, *, as_of: date) -> list[BranchDecision]:
         decision = BranchDecision(**row)
         if key != decision.key or (decision.city_id, decision.theme_id) not in themes:
             raise ValueError("A venue decision needs an exact stable key in the approved catalog.")
-        if decision.key in decisions or "|" in decision.venue_id:
+        if decision.key in decisions or not decision.venue_id.strip() or "|" in decision.venue_id:
             raise ValueError("Duplicate or ambiguous exact venue ID in reviewed results.")
         age = (as_of - date.fromisoformat(decision.verified_on)).days
-        if not (
-            decision.status == "verified_branch_theme_fit"
-            and 0 <= age <= VENUE_REVIEW_DAYS
-            and all(isinstance(value, str) and value.strip() for value in (
-                decision.display_name, decision.branch_address, decision.photo_credit, decision.reason,
-            ))
-            and public_https(decision.source_url)
-            and isinstance(decision.source_row_ids, list)
-            and all(isinstance(value, str) and value.strip() for value in decision.source_row_ids)
-        ):
+        if not 0 <= age <= VENUE_REVIEW_DAYS:
             raise ValueError("A venue decision needs current theme evidence and review details.")
-        check_venue(decision.venue(), city=decision.city_id)
+        validate_decision(decision)
         decisions[decision.key] = decision
     return list(decisions.values())
+
+
+def validate_decision(decision: BranchDecision) -> None:
+    """Keep identity and source evidence for a hold without inventing photo rights."""
+    branch_links = (decision.source_url, decision.branch_source_url, decision.operating_source_url)
+    labels = (decision.display_name, decision.branch_address, decision.reason)
+    if (
+        not all(isinstance(value, str) and value.strip() for value in labels)
+        or not all(public_https(link) for link in branch_links)
+        or not isinstance(decision.source_row_ids, list)
+        or not all(isinstance(value, str) and value.strip() for value in decision.source_row_ids)
+    ):
+        raise ValueError("A venue decision needs exact branch details and source links.")
+    if decision.status == "verified_branch_theme_fit":
+        if not decision.photo_credit.strip():
+            raise ValueError("A verified venue decision needs photo attribution.")
+        check_venue(decision.venue(), city=decision.city_id)
+        return
+    if decision.status != "held":
+        raise ValueError("Use a verified or held branch decision.")
+    photo_links = (
+        decision.photo_url, decision.photo_source_url, decision.photo_license_url, decision.photo_original_url,
+    )
+    if any(link and not public_https(link) for link in photo_links):
+        raise ValueError("A held venue can only record public HTTPS photo leads.")
 
 
 def sync_decisions(
@@ -151,6 +168,7 @@ def sync_decisions(
     venues = {
         (item.venue_id, item.photo_url, item.photo_sha256): item.venue()
         for item in decisions
+        if item.status == "verified_branch_theme_fit"
     }
     checks = {
         (check.place_id, check.url, check.sha256): check
@@ -159,15 +177,25 @@ def sync_decisions(
     rows = []
     evidence = []
     for decision in decisions:
-        check = checks[(decision.venue_id, decision.photo_url, decision.photo_sha256)]
-        rows.append(decision.result_row(checked_on=as_of, hold_reason=check.reason))
+        hold_reason: str | None
+        live_checked_on: str | None
+        if decision.status == "held":
+            live_status = "not_checked"
+            hold_reason = decision.reason
+            live_checked_on = None
+        else:
+            check = checks[(decision.venue_id, decision.photo_url, decision.photo_sha256)]
+            live_status = check.status
+            hold_reason = check.reason
+            live_checked_on = as_of.isoformat()
+        rows.append(decision.result_row(checked_on=as_of, hold_reason=hold_reason))
         evidence.append(
             {
                 **asdict(decision),
                 "result_id": decision.key,
-                "live_status": check.status,
-                "live_hold": check.reason,
-                "live_checked_on": as_of.isoformat(),
+                "live_status": live_status,
+                "live_hold": hold_reason,
+                "live_checked_on": live_checked_on,
             }
         )
     evidence_path.write_text(

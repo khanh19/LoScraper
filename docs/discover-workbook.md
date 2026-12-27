@@ -77,6 +77,9 @@ whose immutable `discover-reviewed-evidence` artifact contains:
   to Results by `city|theme|venue`. The Results row and review artifact include
   the branch address, theme evidence link, display and original image links,
   attribution, license, review dates, workbook lead IDs, and the decision reason.
+  Use `status: "held"` and a specific reason for an exact branch with missing
+  evidence. Photo fields can be omitted for a hold. Once verified, write the
+  same branch and theme ID so the existing result row is updated.
 
 The Monday job builds the digest-pinned review packet, checks live photo
 bytes, and attaches the result even when an audit finds a gap. The previous
