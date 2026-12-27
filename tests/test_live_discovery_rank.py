@@ -39,6 +39,9 @@ class LiveDiscoveryRankTests(unittest.TestCase):
         result = rank_theme(rows, city="hanoi", theme="restaurants-1", as_of=TODAY)
         self.assertEqual(result["eligible_count"], 9)
         self.assertIsNone(result["edition"])
+        self.assertEqual(result["venue_holds"], [{
+            "place_id": "old", "reason": "current_branch_review_and_mention_required",
+        }])
 
     def test_budget_theme_requires_a_current_menu_price_below_the_limit(self) -> None:
         verified = MenuPrice("Bánh mì patê", 30_000, URL, "2026-12-25")
@@ -56,17 +59,23 @@ class LiveDiscoveryRankTests(unittest.TestCase):
                 result = rank_theme(rows + [tenth], city="hanoi", theme="restaurants-6", as_of=TODAY)
                 self.assertEqual(result["eligible_count"], 9)
                 self.assertIsNone(result["edition"])
+                self.assertEqual(result["venue_holds"], [{
+                    "place_id": "tenth", "reason": "valid_current_menu_price_required",
+                }])
         result = rank_theme(
             rows + [replace(candidate("tenth"), menu_price=verified)],
             city="hanoi", theme="restaurants-6", as_of=TODAY,
         )
         self.assertEqual(result["eligible_count"], 10)
-        self.assertIsNotNone(result["edition"])
-        self.assertEqual(result["edition"]["menu_prices"]["tenth"]["amount_vnd"], 30_000)
+        edition = result["edition"]
+        assert isinstance(edition, dict)
+        self.assertEqual(edition["menu_prices"]["tenth"]["amount_vnd"], 30_000)
 
     def test_ranking_is_deterministic_and_prefers_independent_venues(self) -> None:
         rows = [candidate(str(index)) for index in range(10)] + [candidate("chain", independent=False)]
         first = rank_theme(rows, city="hanoi", theme="restaurants-1", as_of=TODAY)
         second = rank_theme(list(reversed(rows)), city="hanoi", theme="restaurants-1", as_of=TODAY)
         self.assertEqual(first, second)
-        self.assertNotIn("chain", {venue["place_id"] for venue in first["edition"]["venues"]})
+        edition = first["edition"]
+        assert isinstance(edition, dict)
+        self.assertNotIn("chain", {venue["place_id"] for venue in edition["venues"]})

@@ -35,6 +35,20 @@ class LiveDiscoveryWeeklyTests(unittest.TestCase):
             "held_count": 0, "status": "insufficient_verified_venues",
             "input_sha256": hashlib.sha256(source).hexdigest(),
         }])
+        progress = packet.report["catalog_progress"]
+        assert isinstance(progress, dict)
+        self.assertEqual(progress["by_city"], {
+            "hanoi": {"catalog_themes": 65, "evidence_submitted": 1, "qualified": 0},
+            "hcmc": {"catalog_themes": 65, "evidence_submitted": 0, "qualified": 0},
+            "danang": {"catalog_themes": 50, "evidence_submitted": 0, "qualified": 0},
+        })
+        rows = {(row["city"], row["theme"]): row for row in progress["themes"]}
+        hanoi = rows["hanoi", "restaurants-1"]
+        hcmc = rows["hcmc", "restaurants-1"]
+        self.assertEqual(hanoi["venues_needed"], 9)
+        self.assertEqual(hanoi["status"], "insufficient_verified_venues")
+        self.assertEqual(hcmc["venues_needed"], 10)
+        self.assertEqual(hcmc["status"], "no_evidence_submitted")
 
     def test_qualified_theme_is_ranked_and_bound_to_verified_photo_bytes(self) -> None:
         with io.BytesIO() as image_bytes:
@@ -73,6 +87,15 @@ class LiveDiscoveryWeeklyTests(unittest.TestCase):
         assert isinstance(preflight, dict)
         self.assertEqual(preflight["batch_sha256"], hashlib.sha256(packet.candidate).hexdigest())
         self.assertEqual(preflight["distinct_photo_files_verified"], 10)
+        progress = packet.report["catalog_progress"]
+        assert isinstance(progress, dict)
+        self.assertEqual(progress["by_city"]["hanoi"]["qualified"], 1)
+        row = next(
+            item for item in progress["themes"]
+            if (item["city"], item["theme"]) == ("hanoi", "restaurants-1")
+        )
+        self.assertEqual(row["venues_needed"], 0)
+        self.assertEqual(row["status"], "awaiting_review")
 
     def test_missing_and_corrupt_candidates_do_not_hide_verified_alternates(self) -> None:
         labels = ("venue-0", "venue-1")

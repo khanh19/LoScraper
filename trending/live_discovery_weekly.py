@@ -8,6 +8,7 @@ import json
 from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
+from typing import Literal
 
 from trending.live_discovery_photo_holds import (
     PhotoHolds,
@@ -16,6 +17,7 @@ from trending.live_discovery_photo_holds import (
 )
 from trending.live_discovery_rank import rank_theme, read_candidates
 from trending.live_discovery_review import (
+    RANKED_VENUE_COUNT,
     ReviewedPhotoError,
     VenueEvidence,
     check_cached_photo,
@@ -23,7 +25,12 @@ from trending.live_discovery_review import (
     read_editions,
     review_batch,
 )
+from trending.live_discovery_sample import CATALOG, CITY_NAMES
 from trending.plan_audience import plan_audience_expiry, plan_audience_hold
+
+ThemeStatus = Literal[
+    "no_evidence_submitted", "insufficient_verified_venues", "awaiting_review"
+]
 
 
 @dataclass(frozen=True)
@@ -41,6 +48,85 @@ class ReviewPacket:
 
     candidate: bytes | None
     report: dict[str, object]
+
+
+@dataclass(frozen=True, kw_only=True)
+class ThemeProgress:
+    """Show the exact remaining work for one city and theme."""
+
+    city: str
+    theme: str
+    category: str
+    title_vi: str
+    eligible_count: int
+    held_count: int
+    venues_needed: int
+    status: ThemeStatus
+
+
+def _progress_row(
+    *,
+    city: str,
+    theme: str,
+    category: str,
+    title_vi: str,
+    ranking: dict[str, object] | None,
+) -> ThemeProgress:
+    """Keep unsubmitted themes distinct from reviewed evidence gaps."""
+    eligible: object = ranking["eligible_count"] if ranking else 0
+    held: object = ranking["held_count"] if ranking else 0
+    if type(eligible) is not int or type(held) is not int:
+        raise TypeError("Expected candidate counts in the weekly ranking.")
+    needed = max(0, RANKED_VENUE_COUNT - eligible)
+    status: ThemeStatus = "no_evidence_submitted"
+    if ranking is not None:
+        status = "insufficient_verified_venues" if needed else "awaiting_review"
+    return ThemeProgress(
+        city=city,
+        theme=theme,
+        category=category,
+        title_vi=title_vi,
+        eligible_count=eligible,
+        held_count=held,
+        venues_needed=needed,
+        status=status,
+    )
+
+
+def _catalog_progress(rankings: list[dict[str, object]]) -> dict[str, object]:
+    """Pin the catalog and report every city-theme pair, even for empty batches."""
+    payload = CATALOG.read_bytes()
+    catalog = json.loads(payload)
+    by_identity = {(row["city"], row["theme"]): row for row in rankings}
+    rows = [
+        _progress_row(
+            city=city,
+            theme=item["id"],
+            category=item["category"],
+            title_vi=item["vi"],
+            ranking=by_identity.get((city, item["id"])),
+        )
+        for city in CITY_NAMES
+        for item in catalog["themes"]
+        if city in item["cities"]
+    ]
+    return {
+        "catalog_sha256": hashlib.sha256(payload).hexdigest(),
+        "by_city": {
+            city: {
+                "catalog_themes": sum(row.city == city for row in rows),
+                "evidence_submitted": sum(
+                    row.city == city and row.status != "no_evidence_submitted"
+                    for row in rows
+                ),
+                "qualified": sum(
+                    row.city == city and row.status == "awaiting_review" for row in rows
+                ),
+            }
+            for city in CITY_NAMES
+        },
+        "themes": [asdict(row) for row in rows],
+    }
 
 
 def assemble_packet(
@@ -80,6 +166,7 @@ def assemble_packet(
         "week": f"{week.year}-W{week.week:02d}",
         "status": "no_candidate_editions",
         "theme_rankings": rankings,
+        "catalog_progress": _catalog_progress(rankings),
         "plan_holds": plan_holds,
         "plan_evidence_dates": plan_evidence_dates,
         "plan_input_sha256": hashlib.sha256(plans).hexdigest() if plans is not None else None,

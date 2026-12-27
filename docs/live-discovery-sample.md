@@ -183,10 +183,15 @@ python -m trending.live_discovery_weekly \
 ```
 
 Repeat `--theme CITY THEME FILE` for each city and theme, using the ranking
-input format. The command writes an input digest and the outcome for every
-theme, including themes still held. Only ranked lists with ten valid venues
-enter `candidate.json`. Optional Plan drafts enter the same file and still
-require branch, timetable, and access review. The output folder must be new.
+input format. The command writes an input digest and a ranking result for
+each submitted theme. The result names branches held for missing current
+source or menu-price evidence. The catalog progress table includes every
+city-theme pair, how many verified places it still needs, and which themes
+have no submitted evidence. The report pins the exact catalog bytes.
+
+Only ranked lists with ten valid venues enter `candidate.json`. Optional
+Plan drafts enter the same file and still require branch, timetable, and
+access review. The output folder must be new.
 
 Use the candidate digest from `review.json` for rehearsal. The report only
 labels a file ready for human review when photos decode and the candidate
