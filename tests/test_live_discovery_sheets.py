@@ -58,6 +58,19 @@ class WorkbookSyncTests(TestCase):
         with self.assertRaises(ValueError):
             upsert_rows(old + [old[1]], incoming)
 
+    def test_priority_keeps_city_balance_and_prefers_the_priority_row_for_a_shared_url(self) -> None:
+        shared = "https://example.org/multiple-venues"
+        seeds = [
+            Seed("hanoi", "regular", "HN-1", "Branch", shared),
+            Seed("hanoi", "priority", "HN-2", "Branch", shared),
+            Seed("hanoi", "priority", "HN-3", "Another branch", "https://example.org/other"),
+            Seed("hcmc", "regular", "HCM-1", "Branch", shared),
+            Seed("danang", "regular", "DN-1", "Branch", shared),
+        ]
+        priority = frozenset({("hanoi", "priority")})
+        queue = work_queue(seeds, limit=4, offset=1, priority=priority)
+        self.assertEqual([seed.row_id for seed in queue], ["HN-3", "HCM-1", "DN-1", "HN-2"])
+
     def test_fresh_search_only_writes_checked_nonseed_sources(self) -> None:
         receipt = (
             '{"status":"complete","city":"hanoi","theme":"study","leads":'

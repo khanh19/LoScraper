@@ -33,3 +33,21 @@ The GitHub runner has no paid OpenAI or Apify credential and no access to
 the canonical spend ledger. Use the capped local provider workflows for
 Apify TikTok discovery and approved Bright Data retrieval. The workbook
 does not publish to production or modify the What's Trending scheduler.
+
+`DISCOVER_SHEETS_PRIORITY_THEMES` optionally accepts one approved `city:theme`
+pair per line. The source queue gives these themes first access to their
+city's slots and still checks each distinct publisher link once per city.
+When a link supports several rows, writeback retains the original row IDs.
+Leave the variable empty to rotate across the full workbook.
+
+The first delivery cycle uses:
+
+```text
+hanoi:restaurants-6
+danang:restaurants-7
+hcmc:hcmc-2
+```
+
+These pairs can also be passed as repeated `--priority` options to the local
+`prepare` command. They affect the workbook's source queue. Theme fit, branch
+identity, photo rights and publication approval still require their own evidence.

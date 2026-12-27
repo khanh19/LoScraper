@@ -46,20 +46,32 @@ def seed_rows(
     return seeds
 
 
-def work_queue(seeds: list[Seed], *, limit: int, offset: int) -> list[Seed]:
+def work_queue(
+    seeds: list[Seed], *, limit: int, offset: int,
+    priority: frozenset[tuple[str, str]] = frozenset(),
+) -> list[Seed]:
     """Reserve each city a share and rotate through its distinct source links."""
     queues = []
     for city in CITY_TABS:
+        city_seeds = sorted(
+            (seed for seed in seeds if seed.city == city),
+            key=lambda seed: (seed.city, seed.theme) not in priority,
+        )
         urls: dict[str, Seed] = {}
-        for seed in seeds:
-            if seed.city == city:
-                urls.setdefault(canonical(seed.url), seed)
-        entries = list(urls.values())
-        start = offset % len(entries) if entries else 0
-        queues.append(entries[start:] + entries[:start])
+        for seed in city_seeds:
+            urls.setdefault(canonical(seed.url), seed)
+        selected = [seed for seed in urls.values() if (city, seed.theme) in priority]
+        remaining = [seed for seed in urls.values() if (city, seed.theme) not in priority]
+        queues.append(rotate(selected, offset) + rotate(remaining, offset))
     return [
         queue[index] for index in range(limit) for queue in queues if index < len(queue)
     ][:limit]
+
+
+def rotate(entries: list[Seed], offset: int) -> list[Seed]:
+    """Advance through equally ranked sources each week."""
+    start = offset % len(entries) if entries else 0
+    return entries[start:] + entries[:start]
 
 
 def upsert_rows(
@@ -115,9 +127,18 @@ class Workbook:
             response.raise_for_status()
 
 
-def prepare(book: Workbook, *, output: Path, week: int) -> None:
+def prepare(
+    book: Workbook, *, output: Path, week: int,
+    priority: frozenset[tuple[str, str]] = frozenset(),
+) -> None:
     """Save the complete seed snapshot and a bounded publisher fetch queue."""
     catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
+    supported = {
+        (city, theme["id"]) for theme in catalog["themes"] for city in theme["cities"]
+    }
+    if unknown := priority - supported:
+        invalid_pairs = ", ".join(f"{city}:{theme}" for city, theme in sorted(unknown))
+        raise ValueError(f"Priority themes are outside the approved catalog: {invalid_pairs}")
     aliases = {
         label.casefold(): theme["id"]
         for theme in catalog["themes"] + catalog["proposed_themes"]
@@ -133,7 +154,7 @@ def prepare(book: Workbook, *, output: Path, week: int) -> None:
         json.dumps([asdict(seed) for seed in seeds]), encoding="utf-8"
     )
     with (output / "queue.jsonl").open("w", encoding="utf-8") as receipt:
-        for seed in work_queue(seeds, limit=15, offset=week * 5):
+        for seed in work_queue(seeds, limit=15, offset=week * 5, priority=priority):
             receipt.write(
                 json.dumps(
                     {
@@ -254,13 +275,26 @@ def main() -> None:
     parser.add_argument("operation", choices=("prepare", "sync"))
     parser.add_argument("directory", type=Path)
     parser.add_argument("--week", type=int, default=0)
+    parser.add_argument(
+        "--priority", action="append", default=[], metavar="CITY:THEME",
+        help="Give a city-theme pair first access to that city's source slots. May be repeated.",
+    )
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--run-key")
     parser.add_argument("--day")
     args = parser.parse_args()
     book = Workbook(os.environ["DISCOVER_SHEET_ID"], os.environ["DISCOVER_SHEET_TOKEN"])
     if args.operation == "prepare":
-        prepare(book, output=args.directory, week=args.week)
+        priority = set()
+        for pair in args.priority:
+            city, delimiter, theme = pair.partition(":")
+            if not delimiter or not city or not theme:
+                parser.error("Use CITY:THEME for each priority.")
+            priority.add((city, theme))
+        try:
+            prepare(book, output=args.directory, week=args.week, priority=frozenset(priority))
+        except ValueError as error:
+            parser.error(str(error))
     elif args.manifest and args.run_key and args.day:
         publish_checks(
             book,

@@ -43,11 +43,16 @@ jobs:
           DISCOVER_SHEET_TOKEN: ${{ steps.sheets.outputs.access_token }}
           SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
           APPROVED_HOSTS: ${{ vars.DISCOVER_SHEETS_ALLOWED_HOSTS }}
+          PRIORITY_THEMES: ${{ vars.DISCOVER_SHEETS_PRIORITY_THEMES }}
           FRESH_SEARCH_ENABLED: ${{ vars.DISCOVER_SHEETS_FRESH_SEARCH_ENABLED }}
         run: |
           set -euo pipefail
           week=$(($(date -u +%s) / 604800))
-          python -m trending.live_discovery_sheets prepare workbook --week "$week"
+          priority=()
+          while IFS= read -r pair; do
+            if [[ -n "$pair" ]]; then priority+=(--priority "$pair"); fi
+          done <<< "$PRIORITY_THEMES"
+          python -m trending.live_discovery_sheets prepare workbook --week "$week" "${priority[@]}"
           TZ=Asia/Ho_Chi_Minh date +%F > workbook/checked-date.txt
           search=()
           if [[ "$FRESH_SEARCH_ENABLED" == "true" ]]; then search+=(--execute); fi
