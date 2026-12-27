@@ -479,6 +479,16 @@ photo stays out of the batch while other Plans continue through review.
 Preflight still rechecks every photo in the final candidate.
 Withdrawal still uses the original batch digest.
 
+For a venue already in a reviewed packet, set `reuse_reviewed_photo: true`
+inside the new theme candidate's `venue` object and omit its `photo_source`,
+`photo_license`, `photo_url`, and `photo_sha256` fields. Pass the prior packet
+with `--reuse-photos-from /private/path/reviewed-candidate.json` to
+`trending.live_discovery_weekly`. The city and exact place ID must match,
+and conflicting photos in the prior packet stop assembly. The review report
+records that packet's SHA-256. Supply current operating facts, independent
+theme evidence, and any required price for the new list. The same photo cache,
+holds, and live license checks apply before publication.
+
 ### Check a proposed Plan stop against publisher hours
 
 When an original publisher page includes structured opening hours, use the

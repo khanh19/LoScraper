@@ -11,6 +11,11 @@ from pathlib import Path
 from PIL import Image
 
 from trending.live_discovery_photo_holds import check_photo_holds, read_photo_holds
+from trending.live_discovery_rank import (
+    PHOTO_FIELDS,
+    read_candidates,
+    reviewed_branch_photos,
+)
 from trending.live_discovery_review import read_editions
 from trending.live_discovery_weekly import ThemeInput, assemble_packet
 
@@ -226,6 +231,66 @@ class LiveDiscoveryWeeklyTests(unittest.TestCase):
         payload = json.dumps([{"kind": "theme", "city": "hanoi", "key": "restaurants-1", "venues": []}])
         with self.assertRaisesRegex(ValueError, "only contain Plans"):
             assemble_packet(inputs=[], plans=payload.encode(), as_of=REVIEW_DATE, photo_directory=Path("."))
+
+    def test_reusing_exact_photo_still_requires_theme_evidence_and_cached_bytes(self) -> None:
+        image = make_photo(3)
+        digest = hashlib.sha256(image).hexdigest()
+        reference, row = photo_reference(digest)
+        row["operating_source"] = "https://example.org/current-operating-evidence"
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory)
+            draft = {"venue": row, "reviewed_on": REVIEW_DATE.isoformat(), "theme_evidence_url": EVIDENCE_URL,
+                     "independent": True, "mentions": []}
+            def assemble() -> object:
+                packet = assemble_packet(
+                    inputs=[ThemeInput("hanoi", "restaurants-1", json.dumps([draft]).encode())],
+                    plans=None, as_of=REVIEW_DATE, photo_directory=cache, reuse_photo_payload=reference,
+                )
+                self.assertEqual(packet.report["photo_reference_input_sha256"], hashlib.sha256(reference).hexdigest())
+                rankings = packet.report["theme_rankings"]
+                assert isinstance(rankings, list)
+                return rankings[0]
+            missing_photo = assemble()
+            assert isinstance(missing_photo, dict)
+            self.assertEqual(len(missing_photo["photo_cache_holds"]), 1)
+            (cache / digest).write_bytes(image)
+            missing_mention = assemble()
+            assert isinstance(missing_mention, dict)
+            self.assertEqual(missing_mention["eligible_count"], 0)
+            draft["mentions"] = [{"url": EVIDENCE_URL, "publisher_id": "test", "published_on": REVIEW_DATE.isoformat()}]
+            verified = assemble()
+            assert isinstance(verified, dict)
+            self.assertEqual(verified["eligible_count"], 1)
+        candidates = read_candidates(json.dumps([draft]).encode(), photos=reviewed_branch_photos(reference))
+        self.assertEqual(candidates[0].venue.operating_source, row["operating_source"])
+
+    def test_photo_reuse_rejects_cross_city_and_partial_manual_fields(self) -> None:
+        reference, row = photo_reference("a" * 64)
+        photos = reviewed_branch_photos(reference)
+        payload = json.loads(theme_payload(1, digest="a" * 64))
+        payload[0]["venue"] = dict(row, city="hcmc")
+        with self.assertRaisesRegex(ValueError, "exact city and branch"):
+            read_candidates(json.dumps(payload).encode(), photos=photos)
+        payload[0]["venue"] = dict(row, photo_url=EVIDENCE_URL)
+        with self.assertRaisesRegex(ValueError, "either a reviewed photo reference or explicit photo fields"):
+            read_candidates(json.dumps(payload).encode(), photos=photos)
+
+    def test_photo_reuse_rejects_conflicting_prior_photos(self) -> None:
+        reference, _ = photo_reference("a" * 64)
+        editions = json.loads(reference)
+        other = json.loads(reference)[0]
+        other["venues"][0]["photo_sha256"] = "b" * 64
+        with self.assertRaisesRegex(ValueError, "conflicting reviewed photos"):
+            reviewed_branch_photos(json.dumps(editions + [other]).encode())
+
+
+def photo_reference(digest: str) -> tuple[bytes, dict[str, object]]:
+    """Return a prior venue photo and a new theme row that refers to it."""
+    venue = json.loads(theme_payload(1, digest=digest))[0]["venue"]
+    prior = json.dumps([{"kind": "theme", "key": "restaurants-2", "city": "hanoi", "venues": [venue]}])
+    row = {name: value for name, value in venue.items() if name not in PHOTO_FIELDS}
+    row["reuse_reviewed_photo"] = True
+    return prior.encode(), row
 
 
 def theme_payload(count: int, *, digest: str) -> bytes:
