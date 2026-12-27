@@ -190,14 +190,10 @@ def check_photo(
     return PhotoCheck(venue.place_id, url, venue.photo_sha256, "verified")
 
 
-def verified_photo_identity(row: object) -> tuple[str, str, str]:
-    """Accept a success record for one exact venue and its reviewed image bytes."""
-    if (
-        not isinstance(row, dict)
-        or row.get("status") != "verified"
-        or row.get("reason") is not None
-    ):
-        raise ValueError("The live photo report has an unverified image.")
+def read_photo_check(row: object) -> PhotoCheck:
+    """Read the status and exact photo identity from a live audit row."""
+    if not isinstance(row, dict):
+        raise TypeError("The live photo report has an invalid photo result.")
     place_id, url, digest = row.get("place_id"), row.get("url"), row.get("sha256")
     if (
         not isinstance(place_id, str)
@@ -205,7 +201,12 @@ def verified_photo_identity(row: object) -> tuple[str, str, str]:
         or not isinstance(digest, str)
     ):
         raise TypeError("The live photo report has an invalid image identity.")
-    return place_id, url, digest
+    status, reason = row.get("status"), row.get("reason")
+    if status == "verified" and reason is None:
+        return PhotoCheck(place_id, url, digest, "verified")
+    if status == "held" and isinstance(reason, str) and reason.strip():
+        return PhotoCheck(place_id, url, digest, "held", reason)
+    raise ValueError("The live photo report has an unverified image or an inconsistent outcome.")
 
 
 def verify_live_photo_receipt(
@@ -216,6 +217,19 @@ def verify_live_photo_receipt(
     now: datetime,
 ) -> None:
     """Require a recent live fetch and digest match for every photo in the batch."""
+    checks = read_live_photo_receipt(payload, editions=editions, expected_digest=expected_digest, now=now)
+    if any(check.status != "verified" for check in checks):
+        raise ValueError("The live photo report has an unverified image.")
+
+
+def read_live_photo_receipt(
+    payload: bytes,
+    *,
+    editions: list[Edition],
+    expected_digest: str,
+    now: datetime,
+) -> list[PhotoCheck]:
+    """Accept a complete, recent audit for the exact packet, including held photos."""
     report = json.loads(payload)
     if not isinstance(report, dict) or report.get("batch_sha256") != expected_digest:
         raise ValueError(
@@ -237,7 +251,8 @@ def verify_live_photo_receipt(
         for edition in editions
         for venue in edition.venues
     }
-    observed = {verified_photo_identity(row) for row in photos}
+    checks = [read_photo_check(row) for row in photos]
+    observed = {(check.place_id, check.url, check.sha256) for check in checks}
     count = len(expected)
     if observed != expected or len(photos) != count:
         raise ValueError(
@@ -247,9 +262,10 @@ def verify_live_photo_receipt(
         type(report.get("checked")) is not int
         or type(report.get("verified")) is not int
         or report["checked"] != count
-        or report["verified"] != count
+        or report["verified"] != sum(check.status == "verified" for check in checks)
     ):
         raise ValueError("The live photo report counts do not match its photo results.")
+    return checks
 
 
 def audit_photos(

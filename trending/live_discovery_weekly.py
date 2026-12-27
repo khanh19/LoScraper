@@ -10,7 +10,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Literal
 
-from trending.live_discovery_photo_audit import verify_live_photo_receipt
+from trending.live_discovery_photo_audit import read_live_photo_receipt
 from trending.live_discovery_photo_holds import (
     PhotoHolds,
     check_photo_holds,
@@ -78,7 +78,7 @@ def retention_review(
     fresh = {
         (item.city, item.key) for item in read_editions(ranked.candidate) if item.kind == "theme"
     } if ranked.candidate is not None else set()
-    live_ok = previous_photos_current(approved, editions=previous, now=now)
+    current_photos = previous_verified_photos(approved, editions=previous, now=now)
     results = []
     for item in previous:
         if item.kind != "theme" or (item.city, item.key) in fresh:
@@ -90,6 +90,9 @@ def retention_review(
         except ValueError as error:
             status, reason = "withdrawal_review_required", str(error)
         else:
+            live_ok = all(
+                (venue.place_id, venue.photo_url, venue.photo_sha256) in current_photos for venue in item.venues
+            )
             status, reason = (
                 ("eligible_to_retain_for_review", "Prior ranked evidence and live photos remain current.")
                 if live_ok else ("live_recheck_required", "A current live photo receipt is missing or failed.")
@@ -98,17 +101,19 @@ def retention_review(
     return results
 
 
-def previous_photos_current(approved: ApprovedBatch, *, editions: list[Edition], now: datetime) -> bool:
-    """Require an exact recent receipt before recommending retention."""
+def previous_verified_photos(
+    approved: ApprovedBatch, *, editions: list[Edition], now: datetime
+) -> set[tuple[str, str, str]]:
+    """Read only the verified photos from a complete, digest-pinned prior audit."""
     if approved.live_photo_receipt is None:
-        return False
+        return set()
     try:
-        verify_live_photo_receipt(
+        checks = read_live_photo_receipt(
             approved.live_photo_receipt, editions=editions, expected_digest=approved.sha256, now=now,
         )
     except (TypeError, ValueError):
-        return False
-    return True
+        return set()
+    return {(check.place_id, check.url, check.sha256) for check in checks if check.status == "verified"}
 
 
 @dataclass(frozen=True, kw_only=True)
