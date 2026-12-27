@@ -14,6 +14,7 @@ from PIL import Image
 
 from trending.http import FetchError
 from trending.live_discovery_photo_audit import (
+    DEFAULT_IMAGE_HOSTS,
     PhotoCheck,
     audit_photos,
     audit_venues,
@@ -100,6 +101,23 @@ class LivePhotoAuditTests(TestCase):
         with patch("trending.live_discovery_photo_audit.public_url") as validate:
             result = check_photo(venue, allowed_hosts=HOSTS)
         self.assertEqual(result.reason, "unapproved_image_host")
+        validate.assert_not_called()
+
+    def test_youtube_source_mismatch_and_uncleared_license_stop_before_fetch(self) -> None:
+        venue = replace(
+            reviewed_venue(b"reviewed photo", url="https://i.ytimg.com/vi/Exact123_45/hq1.jpg"),
+            photo_source="https://youtu.be/Other123_45",
+        )
+        denied = replace(
+            venue,
+            photo_source="https://youtu.be/Exact123_45",
+            photo_license="https://creativecommons.org/licenses/by-nc/4.0/",
+        )
+        with patch("trending.live_discovery_photo_audit.public_url") as validate:
+            mismatch = check_photo(venue, allowed_hosts=DEFAULT_IMAGE_HOSTS)
+            uncleared = check_photo(denied, allowed_hosts=DEFAULT_IMAGE_HOSTS)
+        self.assertEqual(mismatch.reason, "photo_source_mismatch")
+        self.assertEqual(uncleared.reason, "unverified_photo_license")
         validate.assert_not_called()
 
     def test_throttled_host_does_not_stop_the_other_provider(self) -> None:

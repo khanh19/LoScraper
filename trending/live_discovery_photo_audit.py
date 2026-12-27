@@ -19,10 +19,13 @@ from requests import RequestException
 from trending.http import FetchError, fetch_failure_reason, public_url
 from trending.live_discovery_commons import PHOTO_FORMATS, cache_photo, fetch_photo
 from trending.live_discovery_review import (
+    YOUTUBE_PHOTO_HOSTS,
     Edition,
     VenueEvidence,
+    photo_matches_source,
     public_https,
     read_editions,
+    reviewed_photo_license,
 )
 
 DEFAULT_IMAGE_HOSTS = frozenset(
@@ -31,7 +34,7 @@ DEFAULT_IMAGE_HOSTS = frozenset(
         "thumb.wikimedia.org",
         "upload.wikimedia.org",
     }
-)
+) | YOUTUBE_PHOTO_HOSTS
 HOST_INTERVAL_SECONDS = 1
 LIVE_PHOTO_MAX_AGE = timedelta(hours=24)
 
@@ -60,6 +63,14 @@ def check_photo(
     if not public_https(url) or host not in allowed_hosts or parts.netloc != host:
         return PhotoCheck(
             venue.place_id, url, venue.photo_sha256, "held", "unapproved_image_host"
+        )
+    if not public_https(venue.photo_source) or not reviewed_photo_license(venue):
+        return PhotoCheck(
+            venue.place_id, url, venue.photo_sha256, "held", "unverified_photo_license"
+        )
+    if not photo_matches_source(venue):
+        return PhotoCheck(
+            venue.place_id, url, venue.photo_sha256, "held", "photo_source_mismatch"
         )
     try:
         # Validate the destination without changing the reviewed path or query.

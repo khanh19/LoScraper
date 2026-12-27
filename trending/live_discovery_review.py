@@ -12,7 +12,7 @@ from datetime import date, datetime
 from ipaddress import ip_address
 from pathlib import Path
 from typing import Literal
-from urllib.parse import SplitResult, unquote, urlsplit
+from urllib.parse import SplitResult, parse_qs, unquote, urlsplit
 from zoneinfo import ZoneInfo
 
 from PIL import Image
@@ -34,6 +34,9 @@ MENTION_WINDOW_DAYS = 90
 RECENT_MENTION_DAYS = 30
 HEX_DIGEST = re.compile(r"[0-9a-f]{64}")
 CLOCK_TIME = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
+YOUTUBE_PHOTO_HOSTS = frozenset({"i.ytimg.com", "img.youtube.com"})
+YOUTUBE_WATCH_HOSTS = frozenset({"youtube.com", "www.youtube.com", "m.youtube.com"})
+YOUTUBE_SHORT_HOST = "youtu.be"
 
 
 @dataclass(frozen=True)
@@ -211,8 +214,40 @@ def commons_display_file(image: SplitResult) -> str | None:
     return None
 
 
+def flickr_photo_matches_source(source: SplitResult, image: SplitResult) -> bool:
+    """Compare Flickr photo IDs, including old filenames imported to Commons."""
+    display = re.fullmatch(
+        r"/[0-9]+/([0-9]+)_[a-zA-Z0-9_]+\.[a-zA-Z0-9]+", image.path
+    )
+    if display is None:
+        return False
+    if source.hostname in {"flickr.com", "www.flickr.com"}:
+        original = re.fullmatch(r"/photos/[^/]+/([0-9]+)/?", source.path)
+    elif source.hostname == COMMONS_HOST and source.path.startswith("/wiki/File:"):
+        original = re.search(r"\(([0-9]+)\)\.[a-zA-Z0-9]+$", unquote(source.path))
+    else:
+        return False
+    return original is not None and original[1] == display[1]
+
+
+def youtube_video_id(source: SplitResult) -> str | None:
+    """Read the video ID from a single public watch, Shorts, or share URL."""
+    if source.scheme != "https" or source.netloc != source.hostname:
+        return None
+    if source.hostname == YOUTUBE_SHORT_HOST:
+        match = re.fullmatch(r"/([A-Za-z0-9_-]{11})/?", source.path)
+        return match[1] if match is not None else None
+    if source.hostname not in YOUTUBE_WATCH_HOSTS:
+        return None
+    if source.path == "/watch":
+        values = parse_qs(source.query, keep_blank_values=True).get("v", [])
+        return values[0] if len(values) == 1 else None
+    match = re.fullmatch(r"/shorts/([A-Za-z0-9_-]{11})/?", source.path)
+    return match[1] if match is not None else None
+
+
 def photo_matches_source(venue: VenueEvidence) -> bool:
-    """Cross-check file identities for the known Commons and Flickr image hosts."""
+    """Cross-check display files against their original provider page."""
     source = urlsplit(venue.photo_source)
     image = urlsplit(venue.photo_url)
     if image.hostname in {THUMB_HOST, UPLOAD_HOST}:
@@ -221,20 +256,16 @@ def photo_matches_source(venue: VenueEvidence) -> bool:
         filename = unquote(source.path.removeprefix("/wiki/File:")).replace(" ", "_")
         return filename == commons_display_file(image)
     if image.hostname == "live.staticflickr.com":
-        match = re.fullmatch(
-            r"/[0-9]+/([0-9]+)_[a-zA-Z0-9_]+\.[a-zA-Z0-9]+", image.path
+        return flickr_photo_matches_source(source, image)
+    if image.hostname in YOUTUBE_PHOTO_HOSTS:
+        display = re.fullmatch(
+            r"/(?:vi|vi_webp)/([A-Za-z0-9_-]{11})/[A-Za-z0-9_-]+\.(?:jpg|webp)",
+            image.path,
         )
-        if match is None:
-            return False
-        if source.hostname in {"flickr.com", "www.flickr.com"}:
-            original = re.fullmatch(r"/photos/[^/]+/([0-9]+)/?", source.path)
-        elif source.hostname == COMMONS_HOST and source.path.startswith("/wiki/File:"):
-            # Commons imports can retain the original Flickr photo ID in the title.
-            original = re.search(r"\(([0-9]+)\)\.[a-zA-Z0-9]+$", unquote(source.path))
-        else:
-            return False
-        return original is not None and original[1] == match[1]
-    return source.hostname not in {COMMONS_HOST, "flickr.com", "www.flickr.com"}
+        return display is not None and display[1] == youtube_video_id(source)
+    return source.hostname not in YOUTUBE_WATCH_HOSTS and source.hostname not in {
+        COMMONS_HOST, "flickr.com", "www.flickr.com", YOUTUBE_SHORT_HOST,
+    }
 
 
 def check_venue(venue: VenueEvidence, *, city: str) -> None:

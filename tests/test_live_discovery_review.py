@@ -137,6 +137,39 @@ class LiveDiscoveryReviewTests(unittest.TestCase):
                     photo_matches_source(replace(venue, photo_source=source)), matches
                 )
 
+    def test_youtube_still_preserves_the_reviewed_original_video(self) -> None:
+        edition = self.theme()
+        venue = replace(
+            edition.venues[0],
+            photo_url="https://i.ytimg.com/vi/Exact123_45/hq1.jpg",
+        )
+        for source in (
+            "https://www.youtube.com/watch?v=Exact123_45&t=60s",
+            "https://www.youtube.com/shorts/Exact123_45",
+            "https://youtu.be/Exact123_45?si=share",
+        ):
+            with self.subTest(source=source):
+                edition.venues[0] = replace(venue, photo_source=source)
+                self.assertEqual(review_batch(json.dumps([asdict(edition)]).encode())["editions"], 1)
+
+        for source in (
+            "https://www.youtube.com/watch?v=Other123_45",
+            "https://www.youtube.com/watch?v=Exact123_45&v=Other123_45",
+            "https://www.youtube.com.example.org/watch?v=Exact123_45",
+        ):
+            with self.subTest(source=source):
+                edition.venues[0] = replace(venue, photo_source=source)
+                with self.assertRaisesRegex(ValueError, "photo URL does not match its source file"):
+                    review_batch(json.dumps([asdict(edition)]).encode())
+
+        edition.venues[0] = replace(
+            venue,
+            photo_source="https://www.youtube.com/watch?v=Exact123_45",
+            photo_url="https://example.org/unrelated.jpg",
+        )
+        with self.assertRaisesRegex(ValueError, "photo URL does not match its source file"):
+            review_batch(json.dumps([asdict(edition)]).encode())
+
     def test_ranked_batch_rejects_missing_mismatched_or_stale_evidence(self) -> None:
         today = date(2026, 12, 26)
         theme = self.theme()
