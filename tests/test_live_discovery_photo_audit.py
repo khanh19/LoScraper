@@ -24,7 +24,11 @@ from trending.live_discovery_photo_audit import (
     verify_live_photo_receipt,
 )
 from trending.live_discovery_photographer import PHOTOGRAPHER_LICENSE, PUBLISHER_DEED
-from trending.live_discovery_review import VenueEvidence, read_editions
+from trending.live_discovery_review import (
+    PHOTO_STORAGE_PREFIX,
+    VenueEvidence,
+    read_editions,
+)
 
 HOSTS = frozenset({"photos.example.org", "images.example.org"})
 PHOTO = "https://photos.example.org/venue.jpg?width=960"
@@ -42,6 +46,7 @@ FLICKR_IMAGE = "https://live.staticflickr.com/65535/12345678_aabbcc_b.jpg"
 FLICKR_SOURCE = "https://www.flickr.com/photos/12345678@N02/12345678/"
 FLICKR_ORIGINAL = "https://www.flickr.com/photos/test-photographer/12345678/"
 FLICKR_LICENSE = "https://creativecommons.org/licenses/by-sa/2.0/"
+MIRROR_HOST = "aaaaaaaaaaaaaaaaaaaa.supabase.co"
 
 
 def reviewed_venue(photo: bytes, *, url: str = PHOTO) -> VenueEvidence:
@@ -89,6 +94,51 @@ class LivePhotoAuditTests(TestCase):
             result = check_photo(venue, allowed_hosts=HOSTS)
         self.assertEqual(result.status, "verified")
         fetch.assert_called_once_with(PHOTO)
+
+    def test_mirrored_photo_uses_original_grant_and_checks_mirror_bytes(self) -> None:
+        with BytesIO() as buffer:
+            Image.new("RGB", (8, 8), "red").save(buffer, format="JPEG")
+            photo = buffer.getvalue()
+        venue = reviewed_venue(photo)
+        mirror = f"https://{MIRROR_HOST}{PHOTO_STORAGE_PREFIX}{venue.photo_sha256}.jpg"
+        venue = replace(
+            venue, photo_url=mirror, photo_original_url=FLICKR_IMAGE,
+            photo_source=FLICKR_SOURCE, photo_license=FLICKR_LICENSE,
+        )
+        with (
+            patch("trending.live_discovery_photo_audit.public_url"),
+            patch("trending.live_discovery_photo_audit.fetch_photo") as fetch,
+        ):
+            self.assertEqual(check_photo(venue, allowed_hosts=DEFAULT_IMAGE_HOSTS).reason, "unapproved_image_host")
+            fetch.assert_not_called()
+            hosts = frozenset({MIRROR_HOST})
+            fetch.side_effect = [flickr_source_payload(), photo, flickr_source_payload(), b"wrong bytes"]
+            self.assertEqual(check_photo(venue, allowed_hosts=hosts).status, "verified")
+            self.assertEqual(check_photo(venue, allowed_hosts=hosts).reason, "photo_digest_mismatch")
+            self.assertEqual(fetch.call_args_list, [
+                call(FLICKR_SOURCE, byte_limit=FLICKR_PAGE_LIMIT), call(mirror),
+                call(FLICKR_SOURCE, byte_limit=FLICKR_PAGE_LIMIT), call(mirror),
+            ])
+
+    def test_mirror_rejects_unrelated_original_and_unpinned_delivery_path(self) -> None:
+        venue = reviewed_venue(b"original")
+        mirror = f"https://{MIRROR_HOST}{PHOTO_STORAGE_PREFIX}{venue.photo_sha256}.jpg"
+        venue = replace(
+            venue, photo_url=mirror, photo_original_url=FLICKR_IMAGE,
+            photo_source=FLICKR_SOURCE, photo_license=FLICKR_LICENSE,
+        )
+        invalid = [
+            replace(venue, photo_original_url=PHOTO),
+            replace(venue, photo_url=mirror.replace(venue.photo_sha256, "e" * 64)),
+            replace(venue, photo_url=f"{mirror}?download=true"),
+            replace(venue, photo_original_url=None),
+        ]
+        with patch("trending.live_discovery_photo_audit.fetch_photo") as fetch:
+            for draft in invalid:
+                self.assertEqual(
+                    check_photo(draft, allowed_hosts=frozenset({MIRROR_HOST})).reason, "photo_source_mismatch",
+                )
+            fetch.assert_not_called()
 
     def test_restore_writes_only_the_decodable_reviewed_photo(self) -> None:
         with BytesIO() as buffer:

@@ -197,7 +197,7 @@ def _rank_input(
     for candidate in read_candidates(item.payload, photos=photos):
         hold = venue_photo_hold(candidate.venue, photo_holds)
         if hold is not None:
-            rejected.append(asdict(hold))
+            rejected.append(hold.record())
             continue
         cache_hold = _cached_photo_hold(candidate.venue, directory=photo_directory)
         if cache_hold is not None:
@@ -234,7 +234,7 @@ def _review_plans(
     holds: list[dict[str, object]] = []
     evidence_dates: list[dict[str, str]] = []
     for edition in editions:
-        rejected = [asdict(hold) for venue in edition.venues if (hold := venue_photo_hold(venue, photo_holds))]
+        rejected = [hold.record() for venue in edition.venues if (hold := venue_photo_hold(venue, photo_holds))]
         if rejected:
             holds.append({
                 "city": edition.city, "plan": edition.key,

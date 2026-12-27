@@ -114,12 +114,12 @@ def verified_live_grant(venue: VenueEvidence, payload: bytes, *, source_url: str
         )
     if source_host == COMMONS_HOST:
         return commons_grant_matches(
-            payload=payload, source_url=venue.photo_source, image_url=venue.photo_url,
+            payload=payload, source_url=venue.photo_source, image_url=venue.original_image_url,
             reviewed_license=venue.photo_license,
         )
     if source_host in FLICKR_PAGE_HOSTS:
         return flickr_grant_matches(
-            payload, source_url=venue.photo_source, image_url=venue.photo_url,
+            payload, source_url=venue.photo_source, image_url=venue.original_image_url,
             reviewed_license=venue.photo_license,
         )
     verify = (
@@ -127,7 +127,7 @@ def verified_live_grant(venue: VenueEvidence, payload: bytes, *, source_url: str
         if source_host == PHOTOGRAPHER_HOST
         else panoramax_grant_matches
     )
-    return verify(payload, source_url=venue.photo_source, image_url=venue.photo_url)
+    return verify(payload, source_url=venue.photo_source, image_url=venue.original_image_url)
 
 
 def live_grant_host(venue: VenueEvidence) -> str | None:

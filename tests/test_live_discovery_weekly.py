@@ -10,7 +10,11 @@ from pathlib import Path
 
 from PIL import Image
 
-from trending.live_discovery_photo_holds import check_photo_holds, read_photo_holds
+from trending.live_discovery_photo_holds import (
+    check_photo_holds,
+    read_photo_holds,
+    venue_photo_hold,
+)
 from trending.live_discovery_rank import (
     PHOTO_FIELDS,
     read_candidates,
@@ -226,6 +230,20 @@ class LiveDiscoveryWeeklyTests(unittest.TestCase):
         holds = read_photo_holds(json.dumps([BRANCH_HOLD]).encode())
         with self.assertRaisesRegex(ValueError, "contains a held venue branch: venue-0"):
             check_photo_holds(read_editions(payload), holds)
+
+    def test_delivery_failure_holds_only_the_unavailable_display_url(self) -> None:
+        source = theme_payload(1, digest="a" * 64)
+        original, = read_candidates(source)
+        rows = json.loads(source)
+        rows[0]["venue"]["photo_url"] = "https://example.org/mirror"
+        mirror, = read_candidates(json.dumps(rows).encode())
+        hold = dict(BRANCH_HOLD, photo_sha256=original.venue.photo_sha256)
+        delivery_hold = dict(hold, delivery_url=original.venue.photo_url)
+        holds = read_photo_holds(json.dumps([delivery_hold]).encode())
+        self.assertIsNotNone(venue_photo_hold(original.venue, holds))
+        self.assertIsNone(venue_photo_hold(mirror.venue, holds))
+        digest_holds = read_photo_holds(json.dumps([hold, delivery_hold]).encode())
+        self.assertIsNotNone(venue_photo_hold(mirror.venue, digest_holds))
 
     def test_theme_cannot_bypass_ranking_through_plan_input(self) -> None:
         payload = json.dumps([{"kind": "theme", "city": "hanoi", "key": "restaurants-1", "venues": []}])

@@ -28,6 +28,7 @@ from trending.live_discovery_sample import CATALOG
 
 LIST_SIZE = 10
 PHOTO_FIELDS = ("photo_source", "photo_license", "photo_url", "photo_sha256")
+PHOTO_REFERENCE_FIELDS = (*PHOTO_FIELDS, "photo_original_url")
 BranchPhotoIndex = dict[tuple[str, str], VenueEvidence]
 
 
@@ -147,7 +148,7 @@ def reviewed_branch_photos(payload: bytes) -> BranchPhotoIndex:
             check_photo_evidence(venue)
             key = (venue.city, venue.place_id)
             previous = photos.setdefault(key, venue)
-            if any(getattr(previous, field) != getattr(venue, field) for field in PHOTO_FIELDS):
+            if any(getattr(previous, field) != getattr(venue, field) for field in PHOTO_REFERENCE_FIELDS):
                 raise ValueError(f"{venue.place_id} has conflicting reviewed photos.")
     return photos
 
@@ -159,13 +160,16 @@ def read_candidate_venue(row: dict[str, object], *, photos: BranchPhotoIndex) ->
     if type(reuse) is not bool:
         raise ValueError("reuse_reviewed_photo must be a boolean.")
     if reuse:
-        if any(field in values for field in PHOTO_FIELDS):
+        if any(field in values for field in PHOTO_REFERENCE_FIELDS):
             raise ValueError("Use either a reviewed photo reference or explicit photo fields.")
         city, place_id = values.get("city"), values.get("place_id")
         if not isinstance(city, str) or not isinstance(place_id, str) or (city, place_id) not in photos:
             raise ValueError("A reviewed photo reference must match an exact city and branch in the prior packet.")
         previous = photos[(city, place_id)]
-        values.update((field, getattr(previous, field)) for field in PHOTO_FIELDS)
+        values.update((field, getattr(previous, field)) for field in PHOTO_REFERENCE_FIELDS)
+    original = values.pop("photo_original_url", None)
+    if original is not None and not isinstance(original, str):
+        raise ValueError("The original photo URL must be text.")
     fields = {
         name: values.get(name) for name in (
             "place_id", "city", "branch_source", "operating_source", *PHOTO_FIELDS,
@@ -173,7 +177,7 @@ def read_candidate_venue(row: dict[str, object], *, photos: BranchPhotoIndex) ->
     }
     if not all(isinstance(value, str) for value in fields.values()) or values.keys() != fields.keys():
         raise ValueError("Expected all exact venue evidence fields.")
-    return VenueEvidence(**{name: str(value) for name, value in fields.items()})
+    return VenueEvidence(**{name: str(value) for name, value in fields.items()}, photo_original_url=original)
 
 
 def read_candidates(payload: bytes, *, photos: BranchPhotoIndex | None = None) -> list[Candidate]:
