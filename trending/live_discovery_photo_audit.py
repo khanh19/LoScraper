@@ -18,6 +18,12 @@ from requests import RequestException
 
 from trending.http import FetchError, fetch_failure_reason, public_url
 from trending.live_discovery_commons import PHOTO_FORMATS, cache_photo, fetch_photo
+from trending.live_discovery_panoramax import (
+    ITEM_METADATA_LIMIT,
+    PANORAMAX_IMAGE_HOSTS,
+    PANORAMAX_SOURCE_HOST,
+    panoramax_grant_matches,
+)
 from trending.live_discovery_review import (
     YOUTUBE_PHOTO_HOSTS,
     Edition,
@@ -34,7 +40,7 @@ DEFAULT_IMAGE_HOSTS = frozenset(
         "thumb.wikimedia.org",
         "upload.wikimedia.org",
     }
-) | YOUTUBE_PHOTO_HOSTS
+) | YOUTUBE_PHOTO_HOSTS | PANORAMAX_IMAGE_HOSTS
 HOST_INTERVAL_SECONDS = 1
 LIVE_PHOTO_MAX_AGE = timedelta(hours=24)
 
@@ -48,6 +54,19 @@ class PhotoCheck:
     sha256: str
     status: str
     reason: str | None = None
+
+
+def check_panoramax_grant(venue: VenueEvidence) -> str | None:
+    """Require the provider's current public item and reuse grant before loading bytes."""
+    try:
+        public_url(venue.photo_source)
+        payload = fetch_photo(venue.photo_source, byte_limit=ITEM_METADATA_LIMIT)
+    except (FetchError, RequestException) as error:
+        reason = fetch_failure_reason(error)
+        return "photo_source_throttled" if reason == "photo_http_429" else reason
+    if not panoramax_grant_matches(payload, source_url=venue.photo_source, image_url=venue.photo_url):
+        return "unverified_photo_source"
+    return None
 
 
 def check_photo(
@@ -72,6 +91,8 @@ def check_photo(
         return PhotoCheck(
             venue.place_id, url, venue.photo_sha256, "held", "photo_source_mismatch"
         )
+    if host in PANORAMAX_IMAGE_HOSTS and (reason := check_panoramax_grant(venue)) is not None:
+        return PhotoCheck(venue.place_id, url, venue.photo_sha256, "held", reason)
     try:
         # Validate the destination without changing the reviewed path or query.
         public_url(url)
@@ -190,19 +211,20 @@ def audit_venues(
     last_request: dict[str | None, float] = {}
     for venue in venues:
         host = urlsplit(venue.photo_url).hostname
-        if host in throttled:
+        source_host = PANORAMAX_SOURCE_HOST if host in PANORAMAX_IMAGE_HOSTS else host
+        if host in throttled or source_host in throttled:
             checks.append(
                 PhotoCheck(
                     venue.place_id,
                     venue.photo_url,
                     venue.photo_sha256,
                     "held",
-                    "image_host_throttled",
+                    "image_host_throttled" if host in throttled else "photo_source_throttled",
                 )
             )
             continue
         wait = (
-            last_request.get(host, float("-inf"))
+            max(last_request.get(host, float("-inf")), last_request.get(source_host, float("-inf")))
             + HOST_INTERVAL_SECONDS
             - time.monotonic()
         )
@@ -212,9 +234,12 @@ def audit_venues(
             venue, allowed_hosts=allowed_hosts, photo_cache=photo_cache
         )
         last_request[host] = time.monotonic()
+        last_request[source_host] = last_request[host]
         checks.append(result)
         if result.reason == "photo_http_429":
             throttled.add(host)
+        if result.reason == "photo_source_throttled":
+            throttled.add(source_host)
     return checks
 
 

@@ -8,11 +8,12 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 from PIL import Image
 
 from trending.http import FetchError
+from trending.live_discovery_panoramax import ITEM_METADATA_LIMIT, PANORAMAX_LICENSE
 from trending.live_discovery_photo_audit import (
     DEFAULT_IMAGE_HOSTS,
     PhotoCheck,
@@ -25,6 +26,16 @@ from trending.live_discovery_review import VenueEvidence, read_editions
 
 HOSTS = frozenset({"photos.example.org", "images.example.org"})
 PHOTO = "https://photos.example.org/venue.jpg?width=960"
+PANORAMAX_COLLECTION = "aaaaaaaa-1111-2222-3333-555555555555"
+PANORAMAX_ITEM = "aabbccdd-1111-2222-3333-444444444444"
+PANORAMAX_SOURCE = f"https://api.panoramax.xyz/api/collections/{PANORAMAX_COLLECTION}/items/{PANORAMAX_ITEM}"
+PANORAMAX_IMAGE = "https://images.panoramax.basi.re/derivates/aa/bb/cc/dd/1111-2222-3333-444444444444/sd.jpg"
+PANORAMAX_PROPERTIES = {
+    "license": "CC-BY-SA-4.0",
+    "geovisio:visibility": "anyone",
+    "geovisio:status": "ready",
+    "geovisio:producer": "Test photographer",
+}
 
 
 def reviewed_venue(photo: bytes, *, url: str = PHOTO) -> VenueEvidence:
@@ -119,6 +130,76 @@ class LivePhotoAuditTests(TestCase):
         self.assertEqual(mismatch.reason, "photo_source_mismatch")
         self.assertEqual(uncleared.reason, "unverified_photo_license")
         validate.assert_not_called()
+
+    def test_panoramax_checks_current_grant_and_display_asset_before_fetching_photo(self) -> None:
+        with BytesIO() as buffer:
+            Image.new("RGB", (2, 2)).save(buffer, format="JPEG")
+            photo = buffer.getvalue()
+        venue = replace(
+            reviewed_venue(photo, url=PANORAMAX_IMAGE),
+            photo_source=PANORAMAX_SOURCE, photo_license=PANORAMAX_LICENSE,
+        )
+        item = {
+            "id": PANORAMAX_ITEM, "collection": PANORAMAX_COLLECTION,
+            "properties": PANORAMAX_PROPERTIES,
+            "assets": {"sd": {"href": PANORAMAX_IMAGE, "type": "image/jpeg"}},
+        }
+        with (
+            patch("trending.live_discovery_photo_audit.public_url"),
+            patch(
+                "trending.live_discovery_photo_audit.fetch_photo",
+                side_effect=[json.dumps(item).encode(), photo],
+            ) as fetch,
+        ):
+            result = check_photo(venue, allowed_hosts=DEFAULT_IMAGE_HOSTS)
+        self.assertEqual(result.status, "verified")
+        self.assertEqual(fetch.call_args_list, [
+            call(PANORAMAX_SOURCE, byte_limit=ITEM_METADATA_LIMIT), call(PANORAMAX_IMAGE),
+        ])
+
+    def test_panoramax_holds_a_withdrawn_grant_or_replaced_display_asset(self) -> None:
+        venue = replace(
+            reviewed_venue(b"reviewed photo", url=PANORAMAX_IMAGE),
+            photo_source=PANORAMAX_SOURCE, photo_license=PANORAMAX_LICENSE,
+        )
+        item = {
+            "id": PANORAMAX_ITEM, "collection": PANORAMAX_COLLECTION,
+            "properties": PANORAMAX_PROPERTIES,
+            "assets": {"sd": {"href": PANORAMAX_IMAGE, "type": "image/jpeg"}},
+        }
+        rejected = (
+            dict(item, properties={**PANORAMAX_PROPERTIES, "geovisio:visibility": "private"}),
+            dict(item, properties={**PANORAMAX_PROPERTIES, "license": "CC-BY-NC-4.0"}),
+            dict(item, assets={"sd": {"href": "https://another.example/sd.jpg", "type": "image/jpeg"}}),
+        )
+        for changed_item in rejected:
+            with (
+                self.subTest(item=changed_item),
+                patch("trending.live_discovery_photo_audit.public_url"),
+                patch(
+                    "trending.live_discovery_photo_audit.fetch_photo",
+                    return_value=json.dumps(changed_item).encode(),
+                ) as fetch,
+            ):
+                result = check_photo(venue, allowed_hosts=DEFAULT_IMAGE_HOSTS)
+            self.assertEqual(result.reason, "unverified_photo_source")
+            fetch.assert_called_once_with(PANORAMAX_SOURCE, byte_limit=ITEM_METADATA_LIMIT)
+
+    def test_panoramax_source_throttle_applies_across_image_hosts(self) -> None:
+        first = replace(
+            reviewed_venue(b"reviewed photo", url=PANORAMAX_IMAGE),
+            photo_source=PANORAMAX_SOURCE, photo_license=PANORAMAX_LICENSE,
+        )
+        second = replace(first, photo_url=PANORAMAX_IMAGE.replace(
+            "images.panoramax.basi.re/derivates", "panoramax.mapcomplete.org/derivatives",
+        ))
+        with (
+            patch("trending.live_discovery_photo_audit.public_url"),
+            patch("trending.live_discovery_photo_audit.fetch_photo", side_effect=FetchError("photo_http_429")) as fetch,
+        ):
+            checks = audit_venues([first, second], allowed_hosts=DEFAULT_IMAGE_HOSTS)
+        self.assertEqual([check.reason for check in checks], ["photo_source_throttled", "photo_source_throttled"])
+        fetch.assert_called_once_with(PANORAMAX_SOURCE, byte_limit=ITEM_METADATA_LIMIT)
 
     def test_throttled_host_does_not_stop_the_other_provider(self) -> None:
         first = reviewed_venue(b"original")

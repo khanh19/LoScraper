@@ -99,8 +99,8 @@ def read_file(soup: BeautifulSoup, *, source: str) -> CommonsFile:
     )
 
 
-def fetch_photo(url: str) -> bytes:
-    """Read bounded image bytes from the reviewed Wikimedia thumbnail host."""
+def fetch_photo(url: str, *, byte_limit: int = BYTE_LIMIT) -> bytes:
+    """Read bounded bytes from the caller's reviewed URL without following redirects."""
     with requests.get(
         url,
         allow_redirects=False,
@@ -113,7 +113,7 @@ def fetch_photo(url: str) -> bytes:
         photo = bytearray()
         for chunk in response.iter_content(65536):
             photo.extend(chunk)
-            if len(photo) > BYTE_LIMIT:
+            if len(photo) > byte_limit:
                 raise FetchError("photo_too_large")
     return bytes(photo)
 

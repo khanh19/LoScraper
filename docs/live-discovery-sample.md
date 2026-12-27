@@ -268,7 +268,8 @@ It cannot approve or publish a production batch.
      --reviewed-sha256 "$REVIEWED_BATCH_SHA256" --output /private/path/live-photos.json
    ```
 
-   Commons and Flickr asset hosts are available by default. Add a reviewed
+   Reviewed Commons, Flickr, YouTube still and Panoramax asset hosts are
+   available by default. Add a reviewed
    HTTPS image CDN with `--allow-host`. The audit pauses requests to a host
    that returns HTTP 429 and leaves its remaining photos on hold for a later run.
    Add `--restore-photo-cache /private/path/reviewed-photos` to restore
@@ -549,3 +550,9 @@ YouTube still, the image URL and the original watch, Shorts, or share URL
 must identify the same video. The live photo audit checks the source and
 license before fetching. The reviewer still checks the branch, credit and
 the reuse license on the original file or video page.
+
+For Panoramax, record the public item URL and its standard or thumbnail
+JPEG, along with the credited photographer and CC BY-SA 4.0 license. The
+live audit confirms the item's identity, public visibility, current license,
+and exact JPEG URL before checking its bytes. Use the venue's linked map
+record and visual details to confirm which branch appears in the photo.
