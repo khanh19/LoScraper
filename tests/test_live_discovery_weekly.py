@@ -159,6 +159,34 @@ class LiveDiscoveryWeeklyTests(unittest.TestCase):
         self.assertEqual(rankings[0]["eligible_count"], 2)
         self.assertNotIn("reviewed_photo_holds", rankings[0])
 
+    def test_photo_with_wrong_original_does_not_displace_verified_venues(self) -> None:
+        rows = json.loads(theme_payload(11, digest="a" * 64))
+        invalid = next(row["venue"] for row in rows if row["venue"]["place_id"] == "venue-0")
+        invalid["photo_source"] = "https://www.youtube.com/watch?v=Other123_45"
+        invalid["photo_url"] = "https://i.ytimg.com/vi/Exact123_45/hq1.jpg"
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory)
+            for index, row in enumerate(rows):
+                image = make_photo(index)
+                digest = hashlib.sha256(image).hexdigest()
+                row["venue"]["photo_sha256"] = digest
+                (cache / digest).write_bytes(image)
+            packet = assemble_packet(
+                inputs=[ThemeInput("hanoi", "restaurants-1", json.dumps(rows).encode())],
+                plans=None, as_of=REVIEW_DATE, photo_directory=cache,
+            )
+        assert packet.candidate is not None
+        venues = json.loads(packet.candidate)[0]["venues"]
+        self.assertEqual({row["place_id"] for row in venues}, {f"venue-{i}" for i in range(1, 11)})
+        rankings = packet.report["theme_rankings"]
+        assert isinstance(rankings, list)
+        self.assertEqual(rankings[0]["held_count"], 1)
+        self.assertEqual(rankings[0]["photo_cache_holds"], [{
+            "place_id": "venue-0",
+            "photo_sha256": invalid["photo_sha256"],
+            "reason": "venue-0 photo URL does not match its source file.",
+        }])
+
     def test_theme_cannot_bypass_ranking_through_plan_input(self) -> None:
         payload = json.dumps([{"kind": "theme", "city": "hanoi", "key": "restaurants-1", "venues": []}])
         with self.assertRaisesRegex(ValueError, "only contain Plans"):

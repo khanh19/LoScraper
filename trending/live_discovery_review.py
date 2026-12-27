@@ -53,6 +53,10 @@ class VenueEvidence:
     photo_sha256: str
 
 
+class ReviewedPhotoError(ValueError):
+    """A venue photo failed source, rights, or cache verification."""
+
+
 @dataclass(frozen=True)
 class StopTiming:
     """Record a feasible local visit and its preceding travel allowance."""
@@ -268,21 +272,25 @@ def photo_matches_source(venue: VenueEvidence) -> bool:
     }
 
 
+def check_photo_evidence(venue: VenueEvidence) -> None:
+    """Require a public original, reuse grant, matching display file and digest."""
+    if not all(public_https(url) for url in (venue.photo_source, venue.photo_license, venue.photo_url)):
+        raise ReviewedPhotoError(f"{venue.place_id} needs HTTPS photo and license evidence.")
+    if not reviewed_photo_license(venue):
+        raise ReviewedPhotoError(f"{venue.place_id} needs a supported commercial reuse license.")
+    if not photo_matches_source(venue):
+        raise ReviewedPhotoError(f"{venue.place_id} photo URL does not match its source file.")
+    if not isinstance(venue.photo_sha256, str) or not HEX_DIGEST.fullmatch(venue.photo_sha256):
+        raise ReviewedPhotoError(f"{venue.place_id} needs a verified photo digest.")
+
+
 def check_venue(venue: VenueEvidence, *, city: str) -> None:
     """Reject missing identity, operating evidence, license, or photo bytes receipt."""
     if venue.city != city or not isinstance(venue.place_id, str) or not venue.place_id.strip():
         raise ValueError("Venue identity or city does not match the edition.")
-    evidence_urls = (
-        venue.branch_source, venue.operating_source, venue.photo_source, venue.photo_license, venue.photo_url,
-    )
-    if not all(public_https(url) for url in evidence_urls):
-        raise ValueError(f"{venue.place_id} needs HTTPS venue, operating, photo and license evidence.")
-    if not reviewed_photo_license(venue):
-        raise ValueError(f"{venue.place_id} needs a supported commercial reuse license.")
-    if not photo_matches_source(venue):
-        raise ValueError(f"{venue.place_id} photo URL does not match its source file.")
-    if not isinstance(venue.photo_sha256, str) or not HEX_DIGEST.fullmatch(venue.photo_sha256):
-        raise ValueError(f"{venue.place_id} needs a verified photo digest.")
+    if not public_https(venue.branch_source) or not public_https(venue.operating_source):
+        raise ValueError(f"{venue.place_id} needs HTTPS venue and operating evidence.")
+    check_photo_evidence(venue)
 
 
 def check_plan_timing(edition: Edition) -> None:
@@ -477,14 +485,9 @@ def read_editions(payload: bytes) -> list[Edition]:
     ]
 
 
-class ReviewedPhotoError(ValueError):
-    """A reviewed photo is absent, altered, or undecodable in this cache."""
-
-
 def check_cached_photo(venue: VenueEvidence, directory: Path) -> None:
-    """Require a decodable file with the exact reviewed bytes."""
-    if not isinstance(venue.photo_sha256, str) or not HEX_DIGEST.fullmatch(venue.photo_sha256):
-        raise ValueError(f"{venue.place_id} needs a verified photo digest.")
+    """Require valid rights evidence and a decodable file with the reviewed bytes."""
+    check_photo_evidence(venue)
     try:
         photo = (directory / venue.photo_sha256).read_bytes()
     except FileNotFoundError as error:

@@ -433,9 +433,11 @@ older ranked drafts through the weekly assembler before a new preview.
 
 Weekly assembly checks the cached image bytes before ranking venues. A missing,
 altered, or undecodable image yields a venue-specific hold in the review report.
-The next eligible venue can fill the list when its evidence and photo pass. A
-Plan with a held stop photo stays out of the batch while other Plans continue
-through review. Preflight still rechecks every photo in the final candidate.
+The next eligible venue can fill the list when its evidence and photo pass.
+Photo holds cover missing or corrupt cached files, unsupported reuse licenses,
+and a displayed image linked to a different original. A Plan with a held stop
+photo stays out of the batch while other Plans continue through review.
+Preflight still rechecks every photo in the final candidate.
 Withdrawal still uses the original batch digest.
 
 ### Check a proposed Plan stop against publisher hours
