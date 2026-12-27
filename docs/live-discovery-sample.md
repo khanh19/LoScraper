@@ -553,9 +553,10 @@ display file must still link to that exact Flickr photo.
 For direct Flickr images, the live audit checks the current image record
 for the reviewed display file, credited creator, and exact commercial reuse
 grant. For a YouTube still, the image URL and the original watch, Shorts, or share URL
-must identify the same video. The live photo audit checks the source and
-license before fetching. The reviewer still checks the branch, credit and
-the reuse license on the original file or video page.
+must identify the same video. The live audit reads the watch page's
+publisher and Creative Commons Attribution notice before fetching the still.
+The reviewer confirms the exact branch shown and the uploader's authority to
+license the footage on the original video page.
 
 For Panoramax, record the public item URL and its standard or thumbnail
 JPEG, along with the credited photographer and CC BY-SA 4.0 license. The

@@ -22,6 +22,7 @@ from trending.live_discovery_commons import (
     PHOTO_FORMATS,
     cache_photo,
     fetch_photo,
+    license_url,
 )
 from trending.live_discovery_commons_grant import (
     COMMONS_PAGE_LIMIT,
@@ -51,12 +52,20 @@ from trending.live_discovery_review import (
     read_editions,
     reviewed_photo_license,
 )
+from trending.live_discovery_youtube_grant import (
+    YOUTUBE_GRANT_HOST,
+    YOUTUBE_REUSE_LICENSE,
+    YOUTUBE_WATCH_LIMIT,
+    watch_url,
+    youtube_grant_matches,
+)
 
 IMAGE_HOSTS_WITH_LIVE_GRANTS = PANORAMAX_IMAGE_HOSTS | {PHOTOGRAPHER_HOST}
 GRANT_PAGE_LIMITS = {
     COMMONS_HOST: COMMONS_PAGE_LIMIT,
     PHOTOGRAPHER_HOST: ITEM_METADATA_LIMIT,
     PANORAMAX_SOURCE_HOST: ITEM_METADATA_LIMIT,
+    YOUTUBE_GRANT_HOST: YOUTUBE_WATCH_LIMIT,
     **dict.fromkeys(FLICKR_PAGE_HOSTS, FLICKR_PAGE_LIMIT),
 }
 DEFAULT_IMAGE_HOSTS = frozenset(
@@ -83,21 +92,26 @@ class PhotoCheck:
 
 def check_live_grant(venue: VenueEvidence) -> str | None:
     """Require the original provider's current grant before loading image bytes."""
-    source = urlsplit(venue.photo_source)
+    source_url = watch_url(venue.photo_source) or venue.photo_source
+    source = urlsplit(source_url)
     if source.hostname != source.netloc:
         return "unverified_photo_source"
     try:
-        public_url(venue.photo_source)
-        payload = fetch_photo(venue.photo_source, byte_limit=GRANT_PAGE_LIMITS[source.netloc])
+        public_url(source_url)
+        payload = fetch_photo(source_url, byte_limit=GRANT_PAGE_LIMITS[source.netloc])
     except (FetchError, RequestException) as error:
         reason = fetch_failure_reason(error)
         return "photo_source_throttled" if reason == "photo_http_429" else reason
-    return None if verified_live_grant(venue, payload) else "unverified_photo_source"
+    return None if verified_live_grant(venue, payload, source_url=source_url) else "unverified_photo_source"
 
 
-def verified_live_grant(venue: VenueEvidence, payload: bytes) -> bool:
+def verified_live_grant(venue: VenueEvidence, payload: bytes, *, source_url: str) -> bool:
     """Validate the correct provider's file-level license record."""
-    source_host = urlsplit(venue.photo_source).hostname
+    source_host = urlsplit(source_url).hostname
+    if source_host == YOUTUBE_GRANT_HOST:
+        return license_url(venue.photo_license) == YOUTUBE_REUSE_LICENSE and youtube_grant_matches(
+            payload, source_url=source_url,
+        )
     if source_host == COMMONS_HOST:
         return commons_grant_matches(
             payload=payload, source_url=venue.photo_source, image_url=venue.photo_url,
@@ -119,6 +133,8 @@ def verified_live_grant(venue: VenueEvidence, payload: bytes) -> bool:
 def live_grant_host(venue: VenueEvidence) -> str | None:
     """Group equivalent source hosts into a single rate limit."""
     source_host = urlsplit(venue.photo_source).hostname
+    if watch_url(venue.photo_source) is not None:
+        return YOUTUBE_GRANT_HOST
     if source_host in FLICKR_PAGE_HOSTS:
         return "www.flickr.com"
     if source_host is not None and source_host in GRANT_PAGE_LIMITS:
