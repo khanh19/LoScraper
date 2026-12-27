@@ -79,6 +79,9 @@ The review reads a directory containing:
   Use `status: "held"` and a specific reason for an exact branch with missing
   evidence. Photo fields can be omitted for a hold. Once verified, write the
   same branch and theme ID so the existing result row is updated.
+  A review older than 30 days becomes a hold on that same row. The sync keeps
+  checking current decisions and retains the older source and photo links for
+  follow-up.
 
 Pack the reviewed directory and save the digest printed by the command:
 
