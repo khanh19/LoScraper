@@ -72,6 +72,16 @@ def reviewed_thumbnail(original: str) -> str:
     return f"https://{THUMB_HOST}/wikipedia/commons/thumb/{'/'.join(file[3:])}/{PHOTO_WIDTH}px-{file[-1]}"
 
 
+def commercial_grants(soup: BeautifulSoup, *, source: str) -> list[str]:
+    """Read commercial licenses from the file's own license boxes."""
+    grants = []
+    for tag in soup.select(".licensetpl a[href]"):
+        href = tag.get("href")
+        if isinstance(href, str) and (allowed := license_url(urljoin(source, href))):
+            grants.append(allowed)
+    return grants
+
+
 def read_file(soup: BeautifulSoup, *, source: str) -> CommonsFile:
     """Read structured file credit and explicit reuse license from the file page."""
     original = soup.select_one(".fullImageLink a[href]")
@@ -79,11 +89,7 @@ def read_file(soup: BeautifulSoup, *, source: str) -> CommonsFile:
     description = soup.select_one("#fileinfotpl_desc + td")
     if original is None or creator is None:
         raise ValueError("Commons file lacks an original image or creator credit.")
-    licenses = []
-    for tag in soup.select(".licensetpl a[href]"):
-        href = tag.get("href")
-        if isinstance(href, str) and (allowed := license_url(urljoin(source, href))):
-            licenses.append(allowed)
+    licenses = commercial_grants(soup, source=source)
     href = original.get("href")
     name = creator.get_text(" ", strip=True)
     if not isinstance(href, str) or not name or not licenses:

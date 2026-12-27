@@ -544,12 +544,15 @@ references. A busy response records a hold and stops the request. Each mode
 uses only its configured endpoint.
 
 Batch preflight checks that a Commons upload or thumbnail names the same file
-as its original Commons page. For Flickr images, it checks the original photo
-ID, including Commons imports whose file title contains that ID. When the
-original is on Flickr, the live audit also checks its current image record
+as its original Commons page. The live audit compares the original upload
+path and requires its credited creator and reviewed commercial reuse grant.
+Commons files reviewed under a public-domain mark must still carry the
+publisher's public-domain release record. Commons imports using a Flickr
+display file must still link to that exact Flickr photo.
+
+For direct Flickr images, the live audit checks the current image record
 for the reviewed display file, credited creator, and exact commercial reuse
-grant. For a
-YouTube still, the image URL and the original watch, Shorts, or share URL
+grant. For a YouTube still, the image URL and the original watch, Shorts, or share URL
 must identify the same video. The live photo audit checks the source and
 license before fetching. The reviewer still checks the branch, credit and
 the reuse license on the original file or video page.

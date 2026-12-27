@@ -17,7 +17,16 @@ from PIL import Image
 from requests import RequestException
 
 from trending.http import FetchError, fetch_failure_reason, public_url
-from trending.live_discovery_commons import PHOTO_FORMATS, cache_photo, fetch_photo
+from trending.live_discovery_commons import (
+    COMMONS_HOST,
+    PHOTO_FORMATS,
+    cache_photo,
+    fetch_photo,
+)
+from trending.live_discovery_commons_grant import (
+    COMMONS_PAGE_LIMIT,
+    commons_grant_matches,
+)
 from trending.live_discovery_flickr import (
     FLICKR_PAGE_HOSTS,
     FLICKR_PAGE_LIMIT,
@@ -44,6 +53,12 @@ from trending.live_discovery_review import (
 )
 
 IMAGE_HOSTS_WITH_LIVE_GRANTS = PANORAMAX_IMAGE_HOSTS | {PHOTOGRAPHER_HOST}
+GRANT_PAGE_LIMITS = {
+    COMMONS_HOST: COMMONS_PAGE_LIMIT,
+    PHOTOGRAPHER_HOST: ITEM_METADATA_LIMIT,
+    PANORAMAX_SOURCE_HOST: ITEM_METADATA_LIMIT,
+    **dict.fromkeys(FLICKR_PAGE_HOSTS, FLICKR_PAGE_LIMIT),
+}
 DEFAULT_IMAGE_HOSTS = frozenset(
     {
         "live.staticflickr.com",
@@ -69,32 +84,36 @@ class PhotoCheck:
 def check_live_grant(venue: VenueEvidence) -> str | None:
     """Require the original provider's current grant before loading image bytes."""
     source = urlsplit(venue.photo_source)
-    flickr = source.hostname in FLICKR_PAGE_HOSTS
     if source.hostname != source.netloc:
         return "unverified_photo_source"
     try:
         public_url(venue.photo_source)
-        payload = fetch_photo(
-            venue.photo_source,
-            byte_limit=FLICKR_PAGE_LIMIT if flickr else ITEM_METADATA_LIMIT,
-        )
+        payload = fetch_photo(venue.photo_source, byte_limit=GRANT_PAGE_LIMITS[source.netloc])
     except (FetchError, RequestException) as error:
         reason = fetch_failure_reason(error)
         return "photo_source_throttled" if reason == "photo_http_429" else reason
-    if flickr:
-        matches = flickr_grant_matches(
+    return None if verified_live_grant(venue, payload) else "unverified_photo_source"
+
+
+def verified_live_grant(venue: VenueEvidence, payload: bytes) -> bool:
+    """Validate the correct provider's file-level license record."""
+    source_host = urlsplit(venue.photo_source).hostname
+    if source_host == COMMONS_HOST:
+        return commons_grant_matches(
+            payload=payload, source_url=venue.photo_source, image_url=venue.photo_url,
+            reviewed_license=venue.photo_license,
+        )
+    if source_host in FLICKR_PAGE_HOSTS:
+        return flickr_grant_matches(
             payload, source_url=venue.photo_source, image_url=venue.photo_url,
             reviewed_license=venue.photo_license,
         )
-        return None if matches else "unverified_photo_source"
-    matches_grant = (
+    verify = (
         photographer_grant_matches
-        if source.hostname == PHOTOGRAPHER_HOST
+        if source_host == PHOTOGRAPHER_HOST
         else panoramax_grant_matches
     )
-    if not matches_grant(payload, source_url=venue.photo_source, image_url=venue.photo_url):
-        return "unverified_photo_source"
-    return None
+    return verify(payload, source_url=venue.photo_source, image_url=venue.photo_url)
 
 
 def live_grant_host(venue: VenueEvidence) -> str | None:
@@ -102,7 +121,7 @@ def live_grant_host(venue: VenueEvidence) -> str | None:
     source_host = urlsplit(venue.photo_source).hostname
     if source_host in FLICKR_PAGE_HOSTS:
         return "www.flickr.com"
-    if source_host in {PANORAMAX_SOURCE_HOST, PHOTOGRAPHER_HOST}:
+    if source_host is not None and source_host in GRANT_PAGE_LIMITS:
         return source_host
     return None
 
