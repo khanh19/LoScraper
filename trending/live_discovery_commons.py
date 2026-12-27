@@ -107,12 +107,16 @@ def read_file(soup: BeautifulSoup, *, source: str) -> CommonsFile:
 
 def fetch_photo(url: str, *, byte_limit: int = BYTE_LIMIT) -> bytes:
     """Read bounded bytes from the caller's reviewed URL without following redirects."""
+    headers = {"User-Agent": "LoDiscoveryBot/1.0 (+https://www.lodiscover.com/)"}
+    if urlsplit(url).netloc == "live.staticflickr.com":
+        # Some public Flickr JPEGs reject requests that advertise compression.
+        headers["Accept-Encoding"] = "identity"
     with requests.get(
         url,
         allow_redirects=False,
         stream=True,
         timeout=(8, 15),
-        headers={"User-Agent": "LoDiscoveryBot/1.0 (+https://www.lodiscover.com/)"},
+        headers=headers,
     ) as response:
         if response.status_code != 200:
             raise FetchError(f"photo_http_{response.status_code}")

@@ -4,11 +4,13 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import patch
 
 from bs4 import BeautifulSoup
 
 from trending.live_discovery_commons import (
     cache_photo,
+    fetch_photo,
     license_url,
     read_file,
     reviewed_thumbnail,
@@ -30,6 +32,19 @@ def file_page(license_link: str) -> BeautifulSoup:
 
 class LiveDiscoveryCommonsTests(TestCase):
     """Keep source license and exact file URL attached to visual review."""
+
+    def test_requests_uncompressed_bytes_from_flickr_image_cdn(self) -> None:
+        url = "https://live.staticflickr.com/65535/1234567890_reviewed_b.jpg"
+        with patch("trending.live_discovery_commons.requests.get") as get:
+            response = get.return_value.__enter__.return_value
+            response.status_code = 200
+            response.iter_content.return_value = [b"reviewed photo"]
+
+            self.assertEqual(fetch_photo(url), b"reviewed photo")
+
+        self.assertEqual(get.call_args.args, (url,))
+        self.assertEqual(get.call_args.kwargs["headers"]["Accept-Encoding"], "identity")
+        self.assertFalse(get.call_args.kwargs["allow_redirects"])
 
     def test_reads_open_commercial_license_credit_and_original_path(self) -> None:
         file = read_file(
