@@ -5,7 +5,7 @@ import io
 import json
 import tempfile
 import unittest
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from PIL import Image
@@ -21,7 +21,12 @@ from trending.live_discovery_rank import (
     reviewed_branch_photos,
 )
 from trending.live_discovery_review import read_editions
-from trending.live_discovery_weekly import ThemeInput, assemble_packet
+from trending.live_discovery_weekly import (
+    ApprovedBatch,
+    ThemeInput,
+    assemble_packet,
+    retention_review,
+)
 
 REVIEW_DATE = date(2026, 12, 26)
 EVIDENCE_URL = "https://example.org/venue"
@@ -300,6 +305,48 @@ class LiveDiscoveryWeeklyTests(unittest.TestCase):
         other["venues"][0]["photo_sha256"] = "b" * 64
         with self.assertRaisesRegex(ValueError, "conflicting reviewed photos"):
             reviewed_branch_photos(json.dumps(editions + [other]).encode())
+
+    def test_retention_requires_current_independent_evidence_and_live_photo_receipt(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory)
+            source = make_ranked_theme_files(cache)
+            reviewed = assemble_packet(
+                inputs=[ThemeInput("hanoi", "restaurants-1", source)],
+                plans=None, as_of=REVIEW_DATE, photo_directory=cache,
+            )
+            assert reviewed.candidate is not None
+            prior = read_editions(reviewed.candidate)[0]
+            digest = hashlib.sha256(reviewed.candidate).hexdigest()
+            now = datetime.combine(REVIEW_DATE, datetime.min.time(), tzinfo=UTC)
+            photo_receipt = json.dumps({
+                "batch_sha256": digest, "checked_at": now.isoformat(),
+                "checked": 10, "verified": 10,
+                "photos": [{"place_id": venue.place_id, "url": venue.photo_url,
+                            "sha256": venue.photo_sha256, "status": "verified"} for venue in prior.venues],
+            }).encode()
+            missing = assemble_packet(inputs=[], plans=None, as_of=REVIEW_DATE, photo_directory=cache)
+            approved = ApprovedBatch(reviewed.candidate, digest, photo_receipt)
+            for day, receipt_time, status in (
+                (REVIEW_DATE, now, "eligible_to_retain_for_review"),
+                (REVIEW_DATE, now + timedelta(days=2), "live_recheck_required"),
+                (REVIEW_DATE + timedelta(days=60), now + timedelta(days=60), "withdrawal_review_required"),
+            ):
+                with self.subTest(status=status):
+                    disposition = retention_review(
+                        approved, ranked=missing, as_of=day, holds={}, photo_directory=cache, now=receipt_time,
+                    )
+                    self.assertEqual([row["status"] for row in disposition], [status])
+
+
+def make_ranked_theme_files(cache: Path) -> bytes:
+    """Write distinct reviewed photos and matching candidate rows for a full list."""
+    rows = json.loads(theme_payload(10, digest="a" * 64))
+    for index, row in enumerate(rows):
+        photo = make_photo(index)
+        digest = hashlib.sha256(photo).hexdigest()
+        row["venue"]["photo_sha256"] = digest
+        (cache / digest).write_bytes(photo)
+    return json.dumps(rows).encode()
 
 
 def photo_reference(digest: str) -> tuple[bytes, dict[str, object]]:
