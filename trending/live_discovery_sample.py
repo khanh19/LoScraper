@@ -106,12 +106,14 @@ def record(
     status: ReceiptStatus,
     search: Search,
     leads: tuple[Lead, ...] = (),
+    provider: Literal["serpapi", "bing_news_rss"] = "serpapi",
 ) -> None:
     """Leave an inspectable receipt even if a request exits without a result."""
     output.write(
         json.dumps(
             {
                 "status": status,
+                "provider": provider,
                 **asdict(search),
                 "leads": [asdict(lead) for lead in leads],
             },

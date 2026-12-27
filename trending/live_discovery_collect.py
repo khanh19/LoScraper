@@ -12,11 +12,13 @@ from itertools import zip_longest
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from trending.live_discovery_news import collect_news
 from trending.live_discovery_review import PLAN_COUNT, read_editions, review_batch
 from trending.live_discovery_sample import (
     CATALOG,
     CITY_NAMES,
     DEFAULT_SEARCH_RESERVE,
+    ReceiptStatus,
     Search,
     record,
     run_sample,
@@ -200,6 +202,7 @@ def collect(
     city: str = "",
     theme: str = "",
     coverage: ReviewedCoverage | None = None,
+    news_fallback: bool = False,
 ) -> None:
     """Write a new receipt. Only explicitly enabled runs spend included quota."""
     searches = (
@@ -212,14 +215,21 @@ def collect(
             raise ValueError("A coverage batch applies only to the weekly queue.")
         searches = prioritize_gaps(searches, coverage=coverage, as_of=as_of)
     key = os.environ.get("SERPAPI_API_KEY") if execute else None
-    if execute and not key:
+    if execute and not key and not news_fallback:
         raise ValueError("SERPAPI_API_KEY is required for live collection.")
-    with path.open("x", encoding="utf-8") as output:
+    with path.open("x+", encoding="utf-8") as output:
         if key:
-            run_sample(output, searches=searches, key=key, reserve=reserve)
+            try:
+                run_sample(output, searches=searches, key=key, reserve=reserve)
+            except ProviderDisabled:
+                if not news_fallback:
+                    raise
         else:
             for search in searches:
-                record(output, status="planned", search=search)
+                status: ReceiptStatus = "deferred_provider" if execute else "planned"
+                record(output, status=status, search=search)
+        if execute and news_fallback:
+            collect_news(output, as_of=as_of)
 
 
 def main() -> None:
@@ -231,6 +241,7 @@ def main() -> None:
     )
     parser.add_argument("--reserve", type=int, default=DEFAULT_SEARCH_RESERVE)
     parser.add_argument("--execute", action="store_true")
+    parser.add_argument("--news-fallback", action="store_true")
     parser.add_argument("--city", default="", choices=tuple(CITY_NAMES))
     parser.add_argument(
         "--theme", default="", help="Catalog theme ID for a targeted run."
@@ -263,6 +274,7 @@ def main() -> None:
             city=args.city,
             theme=args.theme,
             coverage=coverage,
+            news_fallback=args.news_fallback,
         )
     except (OSError, ProviderDisabled, TypeError, ValueError) as error:
         parser.exit(

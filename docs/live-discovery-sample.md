@@ -20,6 +20,22 @@ On interruption, review submitted receipts before running additional searches.
 Treat search results as leads until source, branch, freshness, and photo rights
 have been verified. This command does not write to Supabase or use OpenAI.
 
+The weekly collector supports a free publisher fallback when SerpApi has no
+included quota, has no result, or is unavailable. The GitHub workflow uses
+it when source collection is enabled. To exercise it for a single theme:
+
+```sh
+python -m trending.live_discovery_collect --city hanoi --theme restaurants-6 \
+  --execute --news-fallback --output /private/path/discover-leads.jsonl
+```
+
+Bing News RSS needs no API key. Each run takes at most one deferred theme
+query and one web itinerary query per city. The receipt records the provider
+and original publisher URLs from the past 90 days. It leaves TikTok and
+Instagram searches in their own queues. If the feed rate-limits a run, the
+remaining searches stay deferred. Treat every link as an unverified lead.
+Automatic source capture still requires the configured publisher allowlist.
+
 For deferred queries, start with existing search receipts, then check venue and
 organizer sites, local publishers, and public social links. The multimodal
 engine can also search YouTube or use Apify for targeted TikTok discovery.

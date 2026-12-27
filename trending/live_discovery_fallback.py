@@ -19,14 +19,30 @@ PLAN_THEMES = ("plans", "plans-social", "plans-web")
 
 def deferred_queries(payload: str) -> list[EvidenceSearch]:
     """Take at most one deferred query per city, preserving collection order."""
-    selected: dict[str, EvidenceSearch] = {}
+    rows: list[dict[str, object]] = []
     for line in payload.splitlines():
         row = json.loads(line)
         if not isinstance(row, dict):
             raise TypeError(
                 "Expected an object on each line of the collection receipt."
             )
-        if row.get("status") not in ELIGIBLE_STATUSES:
+        rows.append(row)
+    recovered = {
+        (city, theme, query)
+        for row in rows
+        if row.get("status") == "complete"
+        and isinstance(row.get("leads"), list)
+        and row["leads"]
+        and isinstance(city := row.get("city"), str)
+        and isinstance(theme := row.get("theme"), str)
+        and isinstance(query := row.get("query"), str)
+    }
+    selected: dict[str, EvidenceSearch] = {}
+    for row in rows:
+        if (
+            row.get("provider") == "bing_news_rss"
+            or row.get("status") not in ELIGIBLE_STATUSES
+        ):
             continue
         city, theme, query = (row.get(field) for field in ("city", "theme", "query"))
         if (
@@ -37,6 +53,8 @@ def deferred_queries(payload: str) -> list[EvidenceSearch]:
             raise ValueError("Deferred receipt contains an invalid city or theme.")
         if not isinstance(query, str) or not 1 <= len(query.strip()) <= QUERY_LIMIT:
             raise ValueError("Deferred receipt contains an invalid query.")
+        if (city, theme, query) in recovered:
+            continue
         section = "plans" if theme in PLAN_THEMES else "top10"
         selected.setdefault(city, EvidenceSearch(city, section, query))
     return list(selected.values())
