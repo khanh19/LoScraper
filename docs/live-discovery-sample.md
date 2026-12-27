@@ -489,6 +489,23 @@ records that packet's SHA-256. Supply current operating facts, independent
 theme evidence, and any required price for the new list. The same photo cache,
 holds, and live license checks apply before publication.
 
+### Serve a reviewed photo from Lô Storage
+
+If a licensed provider stops serving an image, use the exact bytes already in
+the reviewed cache. Keep the creator credit, original page, and license. Put
+the original image URL in `photo_original_url` and set `photo_url` to the
+public object in the authorized project's `discover-licensed` bucket. Use the
+reviewed SHA-256 as the filename with the actual image extension. Grant public
+read access only to this bucket and reserve uploads for the approved operator.
+The live photo audit requires the storage host in `--allow-host`, rechecks
+the provider's grant, then downloads and verifies the mirror's exact bytes.
+
+If a review hold covers an unavailable display URL, set its `delivery_url`
+to that URL and keep its photo digest. This holds the failed URL while letting
+the same bytes pass from a verified mirror. Leave `delivery_url` unset for
+wrong images, withdrawn grants, or other holds that also apply to copies.
+Changing the display URL requires a new review packet and live receipt.
+
 ### Check a proposed Plan stop against publisher hours
 
 When an original publisher page includes structured opening hours, use the

@@ -48,6 +48,9 @@ CLOCK_TIME = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
 YOUTUBE_PHOTO_HOSTS = frozenset({"i.ytimg.com", "img.youtube.com"})
 YOUTUBE_WATCH_HOSTS = frozenset({"youtube.com", "www.youtube.com", "m.youtube.com"})
 YOUTUBE_SHORT_HOST = "youtu.be"
+PHOTO_STORAGE_HOST = re.compile(r"[a-z0-9]{20}\.supabase\.co")
+PHOTO_STORAGE_BUCKET = "discover-licensed"
+PHOTO_STORAGE_PREFIX = f"/storage/v1/object/public/{PHOTO_STORAGE_BUCKET}/"
 
 
 @dataclass(frozen=True)
@@ -62,6 +65,12 @@ class VenueEvidence:
     photo_license: str
     photo_url: str
     photo_sha256: str
+    photo_original_url: str | None = None
+
+    @property
+    def original_image_url(self) -> str:
+        """Locate the file named by the photographer's license record."""
+        return self.photo_url if self.photo_original_url is None else self.photo_original_url
 
 
 class ReviewedPhotoError(ValueError):
@@ -181,6 +190,9 @@ class Edition:
 def edition_record(edition: Edition) -> dict[str, object]:
     """Omit fields that do not apply to the edition."""
     record = asdict(edition)
+    for venue in record["venues"]:
+        if venue["photo_original_url"] is None:
+            del venue["photo_original_url"]
     if edition.menu_prices is None:
         del record["menu_prices"]
     if edition.theme_ranking is None:
@@ -270,7 +282,15 @@ def youtube_video_id(source: SplitResult) -> str | None:
 def photo_matches_source(venue: VenueEvidence) -> bool:
     """Cross-check display files against their original provider page."""
     source = urlsplit(venue.photo_source)
-    image = urlsplit(venue.photo_url)
+    delivery = urlsplit(venue.photo_url)
+    if venue.photo_original_url is not None:
+        if not public_https(venue.photo_original_url) or not matches_photo_storage(delivery, venue.photo_sha256):
+            return False
+    elif PHOTO_STORAGE_HOST.fullmatch(delivery.netloc) and delivery.path.startswith(PHOTO_STORAGE_PREFIX):
+        return False
+    image = urlsplit(venue.original_image_url)
+    if venue.photo_original_url is not None and image.netloc != image.hostname:
+        return False
     if image.hostname in {THUMB_HOST, UPLOAD_HOST}:
         if source.hostname != COMMONS_HOST or not source.path.startswith("/wiki/File:"):
             return False
@@ -288,9 +308,20 @@ def photo_matches_source(venue: VenueEvidence) -> bool:
         return matches_panoramax_item(source, image)
     if PHOTOGRAPHER_HOST in (source.hostname, image.hostname):
         return matches_photographer_photo(source, image)
-    return source.hostname not in YOUTUBE_WATCH_HOSTS and source.hostname not in {
+    return venue.photo_original_url is None and source.hostname not in YOUTUBE_WATCH_HOSTS and source.hostname not in {
         COMMONS_HOST, "flickr.com", "www.flickr.com", YOUTUBE_SHORT_HOST,
     }
+
+
+def matches_photo_storage(delivery: SplitResult, digest: str) -> bool:
+    """Accept only immutable digest-named objects in the dedicated public photo bucket."""
+    return (
+        delivery.scheme == "https"
+        and PHOTO_STORAGE_HOST.fullmatch(delivery.netloc) is not None
+        and not delivery.query and not delivery.fragment
+        and isinstance(digest, str) and HEX_DIGEST.fullmatch(digest) is not None
+        and delivery.path in {f"{PHOTO_STORAGE_PREFIX}{digest}.{extension}" for extension in ("jpg", "png", "webp")}
+    )
 
 
 def check_photo_evidence(venue: VenueEvidence) -> None:

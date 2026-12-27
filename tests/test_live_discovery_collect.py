@@ -16,6 +16,7 @@ from trending.live_discovery_collect import (
     ReviewedCoverage,
     collect,
     prioritize_gaps,
+    prioritize_searches,
     targeted_searches,
     weekly_searches,
 )
@@ -67,6 +68,16 @@ class LiveDiscoveryCollectTests(TestCase):
         searches = targeted_searches(city="hanoi", theme="plans-social")
         self.assertEqual(len(searches), 1)
         self.assertIn("site:tiktok.com OR site:instagram.com", searches[0].query)
+
+    def test_priority_interleaves_cities_and_shares_the_original_weekly_cap(self) -> None:
+        priorities = (("hanoi", "restaurants-6"), ("danang", "restaurants-7"), ("hcmc", "hcmc-2"))
+        rotation = weekly_searches(as_of=AS_OF)
+        searches = prioritize_searches(rotation, (*priorities, priorities[0]))
+        self.assertEqual(len(searches), WEEKLY_SEARCH_LIMIT)
+        self.assertEqual(len(set(searches)), WEEKLY_SEARCH_LIMIT)
+        self.assertEqual([(search.city, search.theme) for search in searches[:3]], list(priorities))
+        self.assertTrue(all(search.query.endswith("site:tiktok.com") for search in searches[3:6]))
+        self.assertTrue(all(search.query.endswith("site:instagram.com") for search in searches[6:9]))
 
     def test_rotates_themes_within_each_category_and_city(self) -> None:
         current = weekly_searches(as_of=AS_OF)
