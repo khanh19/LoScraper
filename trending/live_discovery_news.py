@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from datetime import date, timedelta
 from email.utils import parsedate_to_datetime
-from typing import TextIO
+from typing import TYPE_CHECKING, TextIO
 from urllib.parse import parse_qs, urlsplit
 from xml.etree import ElementTree
 from zoneinfo import ZoneInfo
@@ -16,11 +16,16 @@ from trending.live_discovery_review import public_https
 from trending.live_discovery_sample import CITY_NAMES, Lead, Search, record
 from trending.providers import ProviderDisabled
 
+if TYPE_CHECKING:
+    from trending.live_discovery_sheets_review import BranchDecision
+
 FEED = "https://www.bing.com/news/search"
 VIETNAM = ZoneInfo("Asia/Ho_Chi_Minh")
 MAX_FEED_BYTES = 512 * 1024
 MAX_STORY_AGE = timedelta(days=90)
 MAX_NEWS_LEADS = 10
+MAX_BRANCH_QUERIES = 3
+MAX_BRANCH_QUERY_LENGTH = 180
 DEFERRED_STATUSES = ("deferred_quota", "provider_unavailable", "deferred_provider")
 
 
@@ -45,6 +50,23 @@ def news_targets(rows: list[dict[str, object]]) -> list[Search]:
         section = "plans" if theme == "plans-web" else "top10"
         targets.setdefault((city, section), Search(city, theme, query))
     return list(targets.values())
+
+
+def branch_news_targets(
+    decisions: list[BranchDecision], *, selected: frozenset[tuple[str, str]],
+) -> list[Search]:
+    """Search held exact branches once using the review's name and address."""
+    by_branch: dict[tuple[str, str], Search] = {}
+    for decision in sorted(decisions, key=lambda item: item.key):
+        scope = (decision.city_id, decision.theme_id)
+        if decision.status != "held" or scope not in selected:
+            continue
+        exact = f"{decision.display_name} {decision.branch_address} {CITY_NAMES[decision.city_id]}"
+        query = " ".join(exact.split())[:MAX_BRANCH_QUERY_LENGTH].rstrip()
+        by_branch.setdefault(
+            (decision.city_id, decision.venue_id), Search(*scope, query),
+        )
+    return list(by_branch.values())[:MAX_BRANCH_QUERIES]
 
 
 def publisher_link(link: str) -> str | None:
@@ -126,10 +148,13 @@ def search_news(query: str, *, as_of: date) -> list[Lead]:
     return parse_news_feed(bytes(payload), as_of=as_of)
 
 
-def collect_news(output: TextIO, *, as_of: date) -> None:
+def collect_news(
+    output: TextIO, *, as_of: date, branch_targets: tuple[Search, ...] = (),
+) -> None:
     """Append provider-specific fallback receipts to the existing search run."""
     output.seek(0)
-    targets = news_targets([json.loads(line) for line in output])
+    broad_targets = news_targets([json.loads(line) for line in output])
+    targets = dict.fromkeys([*branch_targets[:MAX_BRANCH_QUERIES], *broad_targets])
     for target in targets:
         record(output, status="submitted", search=target, provider="bing_news_rss")
         try:

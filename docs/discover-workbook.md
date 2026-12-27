@@ -83,6 +83,13 @@ The review reads a directory containing:
   checking current decisions and retains the older source and photo links for
   follow-up.
 
+For a list close to ten, pass the reviewed decision file with `--branch-decisions`
+when running `trending.live_discovery_collect --execute --news-fallback` with a
+city and theme or a weekly priority. The free fallback checks up to three
+held branches by recorded name and address before the general publisher query.
+The exact-branch queries use no SerpApi searches. Review any new links before
+accepting a branch or photo.
+
 Pack the reviewed directory and save the digest printed by the command:
 
 ```bash

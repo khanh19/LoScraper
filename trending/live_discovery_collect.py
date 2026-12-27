@@ -12,7 +12,7 @@ from itertools import zip_longest
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from trending.live_discovery_news import collect_news
+from trending.live_discovery_news import branch_news_targets, collect_news
 from trending.live_discovery_review import PLAN_COUNT, read_editions, review_batch
 from trending.live_discovery_sample import (
     CATALOG,
@@ -23,6 +23,7 @@ from trending.live_discovery_sample import (
     record,
     run_sample,
 )
+from trending.live_discovery_sheets_review import read_decisions
 from trending.providers import ProviderDisabled
 
 CATEGORIES = ("restaurant", "cafe", "bar")
@@ -218,6 +219,7 @@ def collect(
     coverage: ReviewedCoverage | None = None,
     news_fallback: bool = False,
     priorities: tuple[tuple[str, str], ...] = (),
+    branch_decisions: Path | None = None,
 ) -> None:
     """Write a new receipt. Only explicitly enabled runs spend included quota."""
     searches = (
@@ -233,6 +235,14 @@ def collect(
         if city or theme:
             raise ValueError("Weekly priorities cannot be combined with a single targeted search.")
         searches = prioritize_searches(searches, priorities)
+    branch_targets: list[Search] = []
+    if branch_decisions is not None:
+        if not execute or not news_fallback or not (city or priorities):
+            raise ValueError("Branch decisions require a live free fallback and a city-theme priority.")
+        selected = frozenset([(city, theme)] if city else priorities)
+        branch_targets = branch_news_targets(
+            read_decisions(branch_decisions.read_bytes(), as_of=as_of), selected=selected,
+        )
     key = os.environ.get("SERPAPI_API_KEY") if execute else None
     if execute and not key and not news_fallback:
         raise ValueError("SERPAPI_API_KEY is required for live collection.")
@@ -248,7 +258,7 @@ def collect(
                 status: ReceiptStatus = "deferred_provider" if execute else "planned"
                 record(output, status=status, search=search)
         if execute and news_fallback:
-            collect_news(output, as_of=as_of)
+            collect_news(output, as_of=as_of, branch_targets=tuple(branch_targets))
 
 
 def main() -> None:
@@ -265,6 +275,7 @@ def main() -> None:
     parser.add_argument(
         "--theme", default="", help="Catalog theme ID for a targeted run."
     )
+    parser.add_argument("--branch-decisions", type=Path, help="Search exact held branches with the free news fallback.")
     parser.add_argument("--coverage-batch", type=Path)
     parser.add_argument("--coverage-sha256")
     parser.add_argument("--coverage-photo-dir", type=Path)
@@ -302,6 +313,7 @@ def main() -> None:
             coverage=coverage,
             news_fallback=args.news_fallback,
             priorities=tuple(priorities),
+            branch_decisions=args.branch_decisions,
         )
     except (OSError, ProviderDisabled, TypeError, ValueError) as error:
         parser.exit(
