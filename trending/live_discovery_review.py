@@ -12,12 +12,17 @@ from datetime import date, datetime
 from ipaddress import ip_address
 from pathlib import Path
 from typing import Literal
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, unquote, urlsplit
 from zoneinfo import ZoneInfo
 
 from PIL import Image
 
-from trending.live_discovery_commons import license_url
+from trending.live_discovery_commons import (
+    COMMONS_HOST,
+    THUMB_HOST,
+    UPLOAD_HOST,
+    license_url,
+)
 from trending.live_discovery_sample import CATALOG, CITY_NAMES
 from trending.model import canonical
 
@@ -194,6 +199,44 @@ def reviewed_photo_license(venue: VenueEvidence) -> bool:
     return source.netloc == "commons.wikimedia.org" and source.path.startswith("/wiki/File:")
 
 
+def commons_display_file(image: SplitResult) -> str | None:
+    """Read the original filename from a Commons upload or thumbnail path."""
+    parts = unquote(image.path).split("/")
+    if parts[:3] != ["", "wikipedia", "commons"]:
+        return None
+    if len(parts) == 6 and image.hostname == UPLOAD_HOST:
+        return parts[-1]
+    if len(parts) == 8 and parts[3] == "thumb":
+        return parts[-2]
+    return None
+
+
+def photo_matches_source(venue: VenueEvidence) -> bool:
+    """Cross-check file identities for the known Commons and Flickr image hosts."""
+    source = urlsplit(venue.photo_source)
+    image = urlsplit(venue.photo_url)
+    if image.hostname in {THUMB_HOST, UPLOAD_HOST}:
+        if source.hostname != COMMONS_HOST or not source.path.startswith("/wiki/File:"):
+            return False
+        filename = unquote(source.path.removeprefix("/wiki/File:")).replace(" ", "_")
+        return filename == commons_display_file(image)
+    if image.hostname == "live.staticflickr.com":
+        match = re.fullmatch(
+            r"/[0-9]+/([0-9]+)_[a-zA-Z0-9_]+\.[a-zA-Z0-9]+", image.path
+        )
+        if match is None:
+            return False
+        if source.hostname in {"flickr.com", "www.flickr.com"}:
+            original = re.fullmatch(r"/photos/[^/]+/([0-9]+)/?", source.path)
+        elif source.hostname == COMMONS_HOST and source.path.startswith("/wiki/File:"):
+            # Commons imports can retain the original Flickr photo ID in the title.
+            original = re.search(r"\(([0-9]+)\)\.[a-zA-Z0-9]+$", unquote(source.path))
+        else:
+            return False
+        return original is not None and original[1] == match[1]
+    return source.hostname not in {COMMONS_HOST, "flickr.com", "www.flickr.com"}
+
+
 def check_venue(venue: VenueEvidence, *, city: str) -> None:
     """Reject missing identity, operating evidence, license, or photo bytes receipt."""
     if venue.city != city or not isinstance(venue.place_id, str) or not venue.place_id.strip():
@@ -205,6 +248,8 @@ def check_venue(venue: VenueEvidence, *, city: str) -> None:
         raise ValueError(f"{venue.place_id} needs HTTPS venue, operating, photo and license evidence.")
     if not reviewed_photo_license(venue):
         raise ValueError(f"{venue.place_id} needs a supported commercial reuse license.")
+    if not photo_matches_source(venue):
+        raise ValueError(f"{venue.place_id} photo URL does not match its source file.")
     if not isinstance(venue.photo_sha256, str) or not HEX_DIGEST.fullmatch(venue.photo_sha256):
         raise ValueError(f"{venue.place_id} needs a verified photo digest.")
 

@@ -531,3 +531,8 @@ Every mode returns unverified original file pages. Pass relevant links to the
 Commons evidence command and visually match them against original venue
 references. A busy response records a hold and stops the request. Each mode
 uses only its configured endpoint.
+
+Batch preflight checks that a Commons upload or thumbnail names the same file
+as its original Commons page. For Flickr images, it checks the original photo
+ID, including Commons imports whose file title contains that ID. The reviewer
+still checks the branch, credit and individual file license.
