@@ -114,7 +114,8 @@ same-repository Actions run with a `discover-reviewed-evidence` artifact.
 The Drive file takes precedence when both inputs are configured.
 
 The weekly review also looks for original photo pages for up to six held
-branches using public Flickr and Wikimedia Commons search. Branches shared
+branches using public Flickr and Wikimedia Commons search. Flickr includes
+CC BY and CC BY-SA results under both 2.0 and 4.0, plus CC0. Branches shared
 across several themes share the same searches. Each provider tries the full
 branch address first, then the venue name and city when that returns no hits.
 The queue rotates weekly across the three cities, and a provider failure

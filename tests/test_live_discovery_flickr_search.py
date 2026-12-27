@@ -52,6 +52,19 @@ class LiveDiscoveryFlickrSearchTests(TestCase):
             ],
         )
 
+    def test_current_commercial_license_families_reach_original_page_review(self) -> None:
+        base = {"ownerNsid": "123456@N04", "title": "Exact venue"}
+        licenses = (11, 12, 13, 14, 15, 16)
+        rows = [{"data": base | {"id": str(code), "license": code}} for code in licenses]
+        payload = search_payload(*rows)
+        with patch("trending.live_discovery_flickr_search.requests.get") as get:
+            response = get.return_value.__enter__.return_value
+            response.status_code = 200
+            response.iter_content.return_value = [payload]
+            leads = search_flickr("Example venue")
+        self.assertEqual([lead.source.rsplit("/", 2)[-2] for lead in leads], ["11", "12"])
+        self.assertEqual(get.call_args.kwargs["params"]["license"], "4,5,9,11,12")
+
     def test_empty_and_missing_indexes_are_distinguishable(self) -> None:
         self.assertEqual(parse_photo_leads(search_payload()), [])
         with self.assertRaisesRegex(ValueError, "public photo search model"):
