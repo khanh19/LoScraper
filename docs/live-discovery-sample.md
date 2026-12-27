@@ -458,15 +458,17 @@ window for the whole visit. Date-limited hours do not count as a regular
 schedule. Operators should verify holiday exceptions, access and photo
 rights before approving the Plan.
 
-### Carry forward rejected photo evidence
+### Carry forward branch and photo holds
 
 Pass the current private rejection register to weekly assembly and preview
 publication with `--photo-holds /private/path/photo-holds.json`. Each array
 entry contains `place_id`, `photo_sha256`, `reason`, and the original HTTPS
 `source` used for the decision. Use an explicit empty array when the
-review has no holds. The register is separate from downloaded photo bytes.
-A rejection is tied to the exact branch and exact file, so a new reviewed
-photo can qualify for the same venue.
+review has no holds. A digest holds the file for that branch. Use
+`photo_sha256: null` to hold the branch itself, for example after verifying
+that it closed. Keep a branch hold in the register until the reason is
+resolved with current evidence. After a file-specific hold, a replacement
+image can qualify once rights and identity are verified.
 
 Weekly assembly records its input digest and excludes affected venues or
 Plans. Preview publication checks the latest register again before

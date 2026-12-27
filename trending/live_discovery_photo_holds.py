@@ -1,4 +1,4 @@
-"""Apply reviewed image rejections to exact venue and photo combinations."""
+"""Apply reviewed holds to exact venue branches or their photos."""
 
 from __future__ import annotations
 
@@ -15,43 +15,51 @@ from trending.live_discovery_review import (
 
 @dataclass(frozen=True)
 class PhotoHold:
-    """Record why an existing file may not represent this branch."""
+    """Record why a branch or a particular photo cannot enter a batch."""
 
     place_id: str
-    photo_sha256: str
+    photo_sha256: str | None
     reason: str
     source: str
 
 
-PhotoHolds = dict[tuple[str, str], PhotoHold]
+PhotoHolds = dict[tuple[str, str | None], PhotoHold]
 
 
 def read_photo_holds(payload: bytes) -> PhotoHolds:
-    """Require explicit reasons and original source links for held photos."""
+    """Require exact branch IDs, reasons and original source links for holds."""
     rows = json.loads(payload)
     if not isinstance(rows, list):
-        raise TypeError("Expected an array of reviewed photo holds.")
+        raise TypeError("Expected an array of reviewed branch or photo holds.")
     holds: PhotoHolds = {}
     for row in rows:
         hold = PhotoHold(**row)
-        if not hold.place_id.strip() or not HEX_DIGEST.fullmatch(hold.photo_sha256):
-            raise ValueError("A photo hold requires an exact branch and photo digest.")
+        if not isinstance(hold.place_id, str) or not hold.place_id.strip():
+            raise ValueError("A review hold requires an exact branch ID.")
+        digest = hold.photo_sha256
+        if digest is not None and (not isinstance(digest, str) or not HEX_DIGEST.fullmatch(digest)):
+            raise ValueError("Supply a valid photo digest or null to hold the branch.")
         if not hold.reason.strip() or not public_https(hold.source):
-            raise ValueError("A photo hold requires a reason and original HTTPS evidence.")
-        key = (hold.place_id, hold.photo_sha256)
+            raise ValueError("A review hold requires a reason and original HTTPS evidence.")
+        key = (hold.place_id, digest)
         if key in holds:
-            raise ValueError("Duplicate photo hold for an exact branch and digest.")
+            raise ValueError("Duplicate review hold for the same branch and photo scope.")
         holds[key] = hold
     return holds
 
 
 def venue_photo_hold(venue: VenueEvidence, holds: PhotoHolds) -> PhotoHold | None:
-    """Permit replacement evidence for the same branch when its bytes differ."""
-    return holds.get((venue.place_id, venue.photo_sha256))
+    """Check branch-wide holds before considering replacement photo bytes."""
+    return holds.get((venue.place_id, None)) or holds.get((venue.place_id, venue.photo_sha256))
 
 
 def check_photo_holds(editions: list[Edition], holds: PhotoHolds) -> None:
-    """Protect a preview from an approved batch superseded by a photo rejection."""
+    """Protect a preview when a later review holds a branch or image."""
     for edition in editions:
-        if any(venue_photo_hold(venue, holds) for venue in edition.venues):
+        for venue in edition.venues:
+            hold = venue_photo_hold(venue, holds)
+            if hold is None:
+                continue
+            if hold.photo_sha256 is None:
+                raise ValueError(f"{edition.city}/{edition.key} contains a held venue branch: {hold.place_id}.")
             raise ValueError(f"{edition.city}/{edition.key} contains a rejected venue photo.")

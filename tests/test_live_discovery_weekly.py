@@ -10,10 +10,18 @@ from pathlib import Path
 
 from PIL import Image
 
+from trending.live_discovery_photo_holds import check_photo_holds, read_photo_holds
+from trending.live_discovery_review import read_editions
 from trending.live_discovery_weekly import ThemeInput, assemble_packet
 
 REVIEW_DATE = date(2026, 12, 26)
 EVIDENCE_URL = "https://example.org/venue"
+BRANCH_HOLD = {
+    "place_id": "venue-0",
+    "photo_sha256": None,
+    "reason": "Permanently closed at this address",
+    "source": EVIDENCE_URL,
+}
 
 
 class LiveDiscoveryWeeklyTests(unittest.TestCase):
@@ -186,6 +194,32 @@ class LiveDiscoveryWeeklyTests(unittest.TestCase):
             "photo_sha256": invalid["photo_sha256"],
             "reason": "venue-0 photo URL does not match its source file.",
         }])
+
+    def test_closed_branch_stays_held_even_when_its_photo_is_replaced(self) -> None:
+        hold_payload = json.dumps([BRANCH_HOLD]).encode()
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory)
+            for index in (1, 2):
+                with self.subTest(photo=index):
+                    photo = make_photo(index)
+                    digest = hashlib.sha256(photo).hexdigest()
+                    (cache / digest).write_bytes(photo)
+                    packet = assemble_packet(
+                        inputs=[ThemeInput("hanoi", "restaurants-1", theme_payload(2, digest=digest))],
+                        plans=None, as_of=REVIEW_DATE, photo_directory=cache, photo_hold_payload=hold_payload,
+                    )
+                    rankings = packet.report["theme_rankings"]
+                    assert isinstance(rankings, list)
+                    self.assertEqual(rankings[0]["eligible_count"], 1)
+                    self.assertEqual(rankings[0]["reviewed_photo_holds"], [BRANCH_HOLD])
+
+    def test_branch_hold_rejects_an_already_reviewed_batch(self) -> None:
+        rows = json.loads(theme_payload(1, digest="a" * 64))
+        draft = {"kind": "plan", "key": "plan-walk", "city": "hanoi", "venues": [rows[0]["venue"]]}
+        payload = json.dumps([draft]).encode()
+        holds = read_photo_holds(json.dumps([BRANCH_HOLD]).encode())
+        with self.assertRaisesRegex(ValueError, "contains a held venue branch: venue-0"):
+            check_photo_holds(read_editions(payload), holds)
 
     def test_theme_cannot_bypass_ranking_through_plan_input(self) -> None:
         payload = json.dumps([{"kind": "theme", "city": "hanoi", "key": "restaurants-1", "venues": []}])
