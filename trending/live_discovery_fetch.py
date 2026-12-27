@@ -139,14 +139,19 @@ def previous_captures(
     """Reuse this run's recorded originals and holds in a second collection phase."""
     seen: set[tuple[str, str]] = set()
     captures: dict[str, tuple[SourceEvidence, str | None] | str] = {}
-    for line in (destination / "manifest.jsonl").read_text(encoding="utf-8").splitlines():
+    for line in (
+        (destination / "manifest.jsonl").read_text(encoding="utf-8").splitlines()
+    ):
         row = json.loads(line)
-        url = row["url"]
-        seen.add((row["city"], canonical(url)))
+        url_key = canonical(row["url"])
+        seen.add((row["city"], url_key))
         if row["status"] == "held":
-            captures[url] = row["reason"]
+            captures[url_key] = row["reason"]
         else:
-            captures[url] = (read_source(destination / row["filename"]), row.get("publisher_date"))
+            captures[url_key] = (
+                read_source(destination / row["filename"]),
+                row.get("publisher_date"),
+            )
     return seen, captures
 
 
@@ -163,23 +168,31 @@ def collect_sources(
     if not extend:
         destination.mkdir(mode=0o700)
     seen, captures = previous_captures(destination) if extend else (set(), {})
-    new_links = [link for link in links if (link.city, canonical(link.url)) not in seen]
-    with (destination / "manifest.jsonl").open("a" if extend else "x", encoding="utf-8") as manifest:
-        for number, link in enumerate(new_links, start=len(seen) + 1):
+    with (destination / "manifest.jsonl").open(
+        "a" if extend else "x", encoding="utf-8"
+    ) as manifest:
+        for link in links:
+            url_key = canonical(link.url)
+            city_source = (link.city, url_key)
+            if city_source in seen:
+                continue
+            seen.add(city_source)
             result: dict[str, object] = {
                 **asdict(link),
                 "fetched_on": as_of.isoformat(),
             }
-            captured = captures.get(link.url)
+            captured = captures.get(url_key)
             if captured is None:
-                captured = capture_source(link, client=client, allowed_hosts=allowed_hosts, as_of=as_of)
-                captures[link.url] = captured
+                captured = capture_source(
+                    link, client=client, allowed_hosts=allowed_hosts, as_of=as_of
+                )
+                captures[url_key] = captured
             if isinstance(captured, str):
                 result.update(status="held", reason=captured)
             else:
                 source, publisher_date = captured
-                source = replace(source, city=link.city)
-                filename = f"source-{number:02d}.json"
+                source = replace(source, city=link.city, url=link.url)
+                filename = f"source-{len(seen):02d}.json"
                 data = (
                     json.dumps(asdict(source), ensure_ascii=False, indent=2).encode(
                         "utf-8"
