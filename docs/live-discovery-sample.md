@@ -284,6 +284,15 @@ It cannot approve or publish a production batch.
      --reviewed-sha256 "$REVIEWED_BATCH_SHA256" --output /private/path/live-photos.json
    ```
 
+   For a venue with a missing photo, collect Flickr's original-page leads from
+   one public search. The result needs exact branch review, a current grant
+   on the original page, and a live byte check before it can be used.
+
+   ```sh
+   python -m trending.live_discovery_flickr_search "Hàng Gai Hà Nội" \
+     --output /private/path/flickr-photo-leads.json
+   ```
+
    Reviewed Commons, Flickr, YouTube still, Panoramax and licensed
    photographer asset hosts are available by default. Add a reviewed
    HTTPS image CDN with `--allow-host`. The audit pauses requests to a host
