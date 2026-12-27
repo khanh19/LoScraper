@@ -165,6 +165,12 @@ jobs:
           DISCOVER_PHOTO_HOSTS: ${{ vars.DISCOVER_PHOTO_HOSTS }}
           DISCOVER_APPROVED_BATCH_SHA256: ${{ vars.DISCOVER_APPROVED_BATCH_SHA256 }}
         run: bash scripts/review_discover_cycle.sh evidence review
+      - name: Find photo originals for held branches
+        if: always() && hashFiles('evidence/venue-decisions.json') != ''
+        run: |
+          mkdir -p review
+          python -m trending.live_discovery_photo_leads evidence/venue-decisions.json \
+            --day "$(TZ=Asia/Ho_Chi_Minh date +%F)" --output review/photo-leads.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -81,6 +81,15 @@ whose immutable `discover-reviewed-evidence` artifact contains:
   evidence. Photo fields can be omitted for a hold. Once verified, write the
   same branch and theme ID so the existing result row is updated.
 
+The weekly review also looks for original photo pages for up to six held
+branches using public Flickr and Wikimedia Commons search. Branches shared
+across several themes share the same searches. Each provider tries the full
+branch address first, then the venue name and city when that returns no hits.
+The queue rotates weekly across the three cities, and a provider failure
+defers its remaining requests. See `photo-leads.json` in `discover-weekly-review`.
+The links still need exact-branch identification, a file-level reuse grant,
+attribution and a live image check before they can enter an approved batch.
+
 The Monday job builds the digest-pinned review packet, checks live photo
 bytes, and attaches the result even when an audit finds a gap. The previous
 batch check uses current evidence and reports retention, a needed live

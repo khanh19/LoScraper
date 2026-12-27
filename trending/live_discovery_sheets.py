@@ -8,6 +8,7 @@ import json
 import os
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import TypeVar
 from urllib.parse import urlencode
 
 import requests
@@ -19,6 +20,7 @@ from trending.model import canonical
 CITY_TABS = {"hanoi": "Hà Nội", "hcmc": "TP.HCM", "danang": "Đà Nẵng · đề xuất"}
 RESULTS = "LoScraper Results"
 RUNS = "LoScraper Runs"
+QueueEntry = TypeVar("QueueEntry")
 
 
 @dataclass(frozen=True)
@@ -69,7 +71,7 @@ def work_queue(
     ][:limit]
 
 
-def rotate(entries: list[Seed], offset: int) -> list[Seed]:
+def rotate(entries: list[QueueEntry], offset: int) -> list[QueueEntry]:
     """Advance through equally ranked sources each week."""
     start = offset % len(entries) if entries else 0
     return entries[start:] + entries[:start]
