@@ -24,6 +24,10 @@ from trending.live_discovery_panoramax import (
     PANORAMAX_SOURCE_HOST,
     panoramax_grant_matches,
 )
+from trending.live_discovery_photographer import (
+    PHOTOGRAPHER_HOST,
+    photographer_grant_matches,
+)
 from trending.live_discovery_review import (
     YOUTUBE_PHOTO_HOSTS,
     Edition,
@@ -34,13 +38,14 @@ from trending.live_discovery_review import (
     reviewed_photo_license,
 )
 
+IMAGE_HOSTS_WITH_LIVE_GRANTS = PANORAMAX_IMAGE_HOSTS | {PHOTOGRAPHER_HOST}
 DEFAULT_IMAGE_HOSTS = frozenset(
     {
         "live.staticflickr.com",
         "thumb.wikimedia.org",
         "upload.wikimedia.org",
     }
-) | YOUTUBE_PHOTO_HOSTS | PANORAMAX_IMAGE_HOSTS
+) | YOUTUBE_PHOTO_HOSTS | IMAGE_HOSTS_WITH_LIVE_GRANTS
 HOST_INTERVAL_SECONDS = 1
 LIVE_PHOTO_MAX_AGE = timedelta(hours=24)
 
@@ -56,15 +61,20 @@ class PhotoCheck:
     reason: str | None = None
 
 
-def check_panoramax_grant(venue: VenueEvidence) -> str | None:
-    """Require the provider's current public item and reuse grant before loading bytes."""
+def check_live_grant(venue: VenueEvidence) -> str | None:
+    """Require the original provider's current grant before loading image bytes."""
     try:
         public_url(venue.photo_source)
         payload = fetch_photo(venue.photo_source, byte_limit=ITEM_METADATA_LIMIT)
     except (FetchError, RequestException) as error:
         reason = fetch_failure_reason(error)
         return "photo_source_throttled" if reason == "photo_http_429" else reason
-    if not panoramax_grant_matches(payload, source_url=venue.photo_source, image_url=venue.photo_url):
+    matches_grant = (
+        photographer_grant_matches
+        if urlsplit(venue.photo_source).hostname == PHOTOGRAPHER_HOST
+        else panoramax_grant_matches
+    )
+    if not matches_grant(payload, source_url=venue.photo_source, image_url=venue.photo_url):
         return "unverified_photo_source"
     return None
 
@@ -91,7 +101,7 @@ def check_photo(
         return PhotoCheck(
             venue.place_id, url, venue.photo_sha256, "held", "photo_source_mismatch"
         )
-    if host in PANORAMAX_IMAGE_HOSTS and (reason := check_panoramax_grant(venue)) is not None:
+    if host in IMAGE_HOSTS_WITH_LIVE_GRANTS and (reason := check_live_grant(venue)) is not None:
         return PhotoCheck(venue.place_id, url, venue.photo_sha256, "held", reason)
     try:
         # Validate the destination without changing the reviewed path or query.

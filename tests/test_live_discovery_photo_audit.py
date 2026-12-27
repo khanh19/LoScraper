@@ -22,6 +22,7 @@ from trending.live_discovery_photo_audit import (
     check_photo,
     verify_live_photo_receipt,
 )
+from trending.live_discovery_photographer import PHOTOGRAPHER_LICENSE, PUBLISHER_DEED
 from trending.live_discovery_review import VenueEvidence, read_editions
 
 HOSTS = frozenset({"photos.example.org", "images.example.org"})
@@ -200,6 +201,36 @@ class LivePhotoAuditTests(TestCase):
             checks = audit_venues([first, second], allowed_hosts=DEFAULT_IMAGE_HOSTS)
         self.assertEqual([check.reason for check in checks], ["photo_source_throttled", "photo_source_throttled"])
         fetch.assert_called_once_with(PANORAMAX_SOURCE, byte_limit=ITEM_METADATA_LIMIT)
+
+    def test_photographer_preview_requires_matching_live_cc_by_grant(self) -> None:
+        source = "https://foto.wuestenigel.com/venue-photo/"
+        image_path = "/photos/preview/venue-photo.webp"
+        with BytesIO() as buffer:
+            Image.new("RGB", (2, 2)).save(buffer, format="WEBP")
+            photo = buffer.getvalue()
+        venue = replace(
+            reviewed_venue(photo, url=f"https://foto.wuestenigel.com{image_path}"),
+            photo_source=source,
+            photo_license=PHOTOGRAPHER_LICENSE,
+        )
+        record = {
+            "@type": "ImageObject",
+            "acquireLicensePage": source,
+            "contentUrl": image_path,
+            "creditText": "Test photographer",
+            "license": PUBLISHER_DEED,
+        }
+        for license, status in ((PUBLISHER_DEED, "verified"), ("all-rights-reserved", "held")):
+            with self.subTest(status=status):
+                data = json.dumps(dict(record, license=license))
+                page = f'<script type="application/ld+json">{data}</script>'.encode()
+                with (
+                    patch("trending.live_discovery_photo_audit.public_url"),
+                    patch("trending.live_discovery_photo_audit.fetch_photo", side_effect=[page, photo]) as fetch,
+                ):
+                    result = check_photo(venue, allowed_hosts=DEFAULT_IMAGE_HOSTS)
+                self.assertEqual(result.status, status)
+                self.assertEqual(fetch.call_count, 2 if status == "verified" else 1)
 
     def test_throttled_host_does_not_stop_the_other_provider(self) -> None:
         first = reviewed_venue(b"original")

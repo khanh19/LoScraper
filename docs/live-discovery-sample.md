@@ -268,8 +268,8 @@ It cannot approve or publish a production batch.
      --reviewed-sha256 "$REVIEWED_BATCH_SHA256" --output /private/path/live-photos.json
    ```
 
-   Reviewed Commons, Flickr, YouTube still and Panoramax asset hosts are
-   available by default. Add a reviewed
+   Reviewed Commons, Flickr, YouTube still, Panoramax and licensed
+   photographer asset hosts are available by default. Add a reviewed
    HTTPS image CDN with `--allow-host`. The audit pauses requests to a host
    that returns HTTP 429 and leaves its remaining photos on hold for a later run.
    Add `--restore-photo-cache /private/path/reviewed-photos` to restore
@@ -556,3 +556,8 @@ JPEG, along with the credited photographer and CC BY-SA 4.0 license. The
 live audit confirms the item's identity, public visibility, current license,
 and exact JPEG URL before checking its bytes. Use the venue's linked map
 record and visual details to confirm which branch appears in the photo.
+
+For images from `foto.wuestenigel.com`, record the original credited photo
+page and the WebP preview it lists. The live audit checks the source page's
+image record for that preview, the credit and the CC BY 2.0 grant. Confirm
+the depicted venue before ranking it.

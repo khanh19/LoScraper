@@ -29,6 +29,11 @@ from trending.live_discovery_panoramax import (
     PANORAMAX_SOURCE_HOST,
     matches_panoramax_item,
 )
+from trending.live_discovery_photographer import (
+    PHOTOGRAPHER_HOST,
+    PHOTOGRAPHER_LICENSE,
+    matches_photographer_photo,
+)
 from trending.live_discovery_sample import CATALOG, CITY_NAMES
 from trending.model import canonical
 
@@ -201,8 +206,11 @@ def public_https(value: str) -> bool:
 def reviewed_photo_license(venue: VenueEvidence) -> bool:
     """Validate supported reuse grants and require a file record for public domain."""
     normalized_license = license_url(venue.photo_license)
-    if urlsplit(venue.photo_source).hostname == PANORAMAX_SOURCE_HOST:
+    source_host = urlsplit(venue.photo_source).hostname
+    if source_host == PANORAMAX_SOURCE_HOST:
         return normalized_license == PANORAMAX_LICENSE
+    if source_host == PHOTOGRAPHER_HOST:
+        return normalized_license == PHOTOGRAPHER_LICENSE
     if normalized_license is not None:
         return True
     marker = venue.photo_license.rstrip("/")
@@ -278,6 +286,8 @@ def photo_matches_source(venue: VenueEvidence) -> bool:
         return display is not None and display[1] == youtube_video_id(source)
     if image.hostname in PANORAMAX_IMAGE_HOSTS or source.hostname == PANORAMAX_SOURCE_HOST:
         return matches_panoramax_item(source, image)
+    if PHOTOGRAPHER_HOST in (source.hostname, image.hostname):
+        return matches_photographer_photo(source, image)
     return source.hostname not in YOUTUBE_WATCH_HOSTS and source.hostname not in {
         COMMONS_HOST, "flickr.com", "www.flickr.com", YOUTUBE_SHORT_HOST,
     }
