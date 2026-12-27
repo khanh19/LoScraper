@@ -114,17 +114,25 @@ class Workbook:
 
     def write(self, changes: dict[str, list[tuple[int, list[str]]]]) -> None:
         if changes.keys() - {RESULTS, RUNS}:
-            raise ValueError("Workbook sync can only write to the Results and Runs tabs.")
+            raise ValueError(
+                "Workbook sync can only write to the Results and Runs tabs."
+            )
         data = [
             {"range": f"'{tab}'!A{number}", "values": [row]}
             for tab, entries in changes.items()
             for number, row in entries
         ]
         if data:
-            self.ensure_rows({
-                tab: max(number for number, _ in entries)
-                for tab, entries in changes.items() if entries
-            })
+            self.ensure_capacity(
+                {
+                    tab: (
+                        max(number for number, _ in entries),
+                        max(len(row) for _, row in entries),
+                    )
+                    for tab, entries in changes.items()
+                    if entries
+                }
+            )
             response = requests.post(
                 f"{self.endpoint}/values:batchUpdate",
                 headers=self.headers,
@@ -133,12 +141,14 @@ class Workbook:
             )
             response.raise_for_status()
 
-    def ensure_rows(self, required: dict[str, int]) -> None:
-        """Grow the two machine-owned grids before writing beyond their current size."""
+    def ensure_capacity(self, required: dict[str, tuple[int, int]]) -> None:
+        """Grow the two machine-owned grids before writing new rows or columns."""
         response = requests.get(
             self.endpoint,
             headers=self.headers,
-            params={"fields": "sheets(properties(sheetId,title,gridProperties(rowCount)))"},
+            params={
+                "fields": "sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)))"
+            },
             timeout=30,
         )
         response.raise_for_status()
@@ -149,13 +159,24 @@ class Workbook:
         if required.keys() - grids.keys():
             raise ValueError("The workbook is missing a sync destination tab.")
         expansions = []
-        for tab, last_row in required.items():
+        for tab, (last_row, last_column) in required.items():
             grid = grids[tab]
-            extra = last_row - grid["gridProperties"]["rowCount"]
-            if extra > 0:
-                expansions.append({
-                    "appendDimension": {"sheetId": grid["sheetId"], "dimension": "ROWS", "length": extra},
-                })
+            dimensions = (
+                ("ROWS", "rowCount", last_row),
+                ("COLUMNS", "columnCount", last_column),
+            )
+            for dimension, property_name, required_size in dimensions:
+                extra = required_size - grid["gridProperties"][property_name]
+                if extra > 0:
+                    expansions.append(
+                        {
+                            "appendDimension": {
+                                "sheetId": grid["sheetId"],
+                                "dimension": dimension,
+                                "length": extra,
+                            },
+                        }
+                    )
         if expansions:
             requests.post(
                 f"{self.endpoint}:batchUpdate",

@@ -9,11 +9,16 @@ from unittest.mock import Mock, patch
 
 from trending.live_discovery_photo_audit import PhotoCheck
 from trending.live_discovery_sheets import RESULTS
-from trending.live_discovery_sheets_review import read_decisions, sync_decisions
+from trending.live_discovery_sheets_review import (
+    REVIEW_COLUMNS,
+    read_decisions,
+    sync_decisions,
+)
 
 DAY = date(2026, 12, 27)
 PHOTO = "https://example.org/venue-photo.jpg"
 DIGEST = "a" * 64
+SOURCE_HEADER = [f"Source column {column}" for column in range(1, 14)]
 
 
 def decision(theme: str) -> dict[str, object]:
@@ -31,25 +36,74 @@ def decision(theme: str) -> dict[str, object]:
 
 
 class ReviewedWorkbookTests(TestCase):
-    def test_exact_ids_replay_and_one_live_check_for_a_shared_branch_photo(self) -> None:
+    def test_exact_ids_replay_and_one_live_check_for_a_shared_branch_photo(
+        self,
+    ) -> None:
         decisions = read_decisions(
-            json.dumps([decision("restaurants-9"), decision("restaurants-1")]).encode(), as_of=DAY,
+            json.dumps([decision("restaurants-9"), decision("restaurants-1")]).encode(),
+            as_of=DAY,
         )
         book = Mock()
-        book.read.return_value = [["Result key"]]
-        with TemporaryDirectory() as directory, patch("trending.live_discovery_sheets_review.audit_venues") as audit:
+        book.read.side_effect = [[SOURCE_HEADER], [SOURCE_HEADER]]
+        with (
+            TemporaryDirectory() as directory,
+            patch("trending.live_discovery_sheets_review.audit_venues") as audit,
+        ):
             output = Path(directory) / "review.json"
             audit.return_value = [PhotoCheck("venue-1", PHOTO, DIGEST, "verified")]
-            sync_decisions(book, decisions, as_of=DAY, allowed_hosts=frozenset({"example.org"}), evidence_path=output)
+            sync_decisions(
+                book,
+                decisions,
+                as_of=DAY,
+                allowed_hosts=frozenset({"example.org"}),
+                evidence_path=output,
+            )
             image_inputs = list(audit.call_args.args[0])
             self.assertEqual(len(image_inputs), 1)
             initial = book.write.call_args.args[0]
-            book.read.return_value = [["Result key"], *(row for _, row in initial[RESULTS])]
-            sync_decisions(book, decisions, as_of=DAY, allowed_hosts=frozenset({"example.org"}), evidence_path=output)
+            rows = [row for _, row in initial[RESULTS]]
+            self.assertEqual(rows[0], [*SOURCE_HEADER, *REVIEW_COLUMNS])
+            metadata = dict(zip(REVIEW_COLUMNS, rows[1][13:], strict=True))
+            self.assertEqual(
+                metadata["Theme evidence URL"], "https://example.org/independent"
+            )
+            self.assertEqual(metadata["Display photo URL"], PHOTO)
+            self.assertEqual(metadata["Photo credit"], "Creator")
+            self.assertEqual(metadata["Theme verified on"], DAY.isoformat())
+            self.assertEqual(metadata["Workbook lead IDs"], "HN-NH-09-1")
+            book.read.side_effect = [[rows[0]], [row[:13] for row in rows]]
+            sync_decisions(
+                book,
+                decisions,
+                as_of=DAY,
+                allowed_hosts=frozenset({"example.org"}),
+                evidence_path=output,
+            )
             self.assertEqual(book.write.call_args.args[0], initial)
             evidence = json.loads(output.read_bytes())
-            self.assertEqual({row["result_id"] for row in evidence}, {row[0] for _, row in initial[RESULTS]})
+            self.assertEqual(
+                {row["result_id"] for row in evidence}, {row[0] for row in rows[1:]}
+            )
             self.assertTrue(all(row["live_status"] == "verified" for row in evidence))
+
+    def test_existing_results_columns_are_protected(self) -> None:
+        decisions = read_decisions(
+            json.dumps([decision("restaurants-9")]).encode(), as_of=DAY
+        )
+        book = Mock()
+        book.read.return_value = [[*SOURCE_HEADER, "My notes"]]
+        with (
+            TemporaryDirectory() as directory,
+            self.assertRaisesRegex(ValueError, "already in use"),
+        ):
+            sync_decisions(
+                book,
+                decisions,
+                as_of=DAY,
+                allowed_hosts=frozenset({"example.org"}),
+                evidence_path=Path(directory) / "review.json",
+            )
+        book.write.assert_not_called()
 
     def test_invalid_key_and_duplicate_rows_fail_before_any_write(self) -> None:
         original = decision("restaurants-9")

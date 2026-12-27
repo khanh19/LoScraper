@@ -90,27 +90,78 @@ class WorkbookSyncTests(TestCase):
         queue = work_queue(seeds, limit=4, offset=1, priority=priority)
         self.assertEqual([seed.row_id for seed in queue], ["HN-3", "HCM-1", "DN-1", "HN-2"])
 
-    def test_only_machine_owned_grids_grow_and_replay_keeps_fixed_coordinates(self) -> None:
+    def test_only_machine_owned_grids_grow_and_replay_keeps_fixed_coordinates(
+        self,
+    ) -> None:
         book = Workbook("test-workbook", "test-token")
-        with patch("trending.live_discovery_sheets.requests.get") as read, patch(
-            "trending.live_discovery_sheets.requests.post"
-        ) as write:
-            for result_grid_size in (1000, 1001):
-                read.return_value.json.return_value = {"sheets": [
-                    {"properties": {"title": RESULTS, "sheetId": 1, "gridProperties": {"rowCount": result_grid_size}}},
-                    {"properties": {"title": RUNS, "sheetId": 2, "gridProperties": {"rowCount": 1000}}},
-                    {"properties": {"title": "Human Curated", "sheetId": 3, "gridProperties": {"rowCount": 1000}}},
-                ]}
-                book.write({RESULTS: [(1001, ["branch-key"])], RUNS: [(2, ["run-key"])]})
+        with (
+            patch("trending.live_discovery_sheets.requests.get") as read,
+            patch("trending.live_discovery_sheets.requests.post") as write,
+        ):
+            for result_grid_size, result_columns in ((1000, 13), (1001, 20)):
+                read.return_value.json.return_value = {
+                    "sheets": [
+                        {
+                            "properties": {
+                                "title": RESULTS,
+                                "sheetId": 1,
+                                "gridProperties": {
+                                    "rowCount": result_grid_size,
+                                    "columnCount": result_columns,
+                                },
+                            }
+                        },
+                        {
+                            "properties": {
+                                "title": RUNS,
+                                "sheetId": 2,
+                                "gridProperties": {"rowCount": 1000, "columnCount": 26},
+                            }
+                        },
+                        {
+                            "properties": {
+                                "title": "Human Curated",
+                                "sheetId": 3,
+                                "gridProperties": {"rowCount": 1000, "columnCount": 26},
+                            }
+                        },
+                    ]
+                }
+                book.write(
+                    {
+                        RESULTS: [(1001, ["branch-key", *([""] * 19)])],
+                        RUNS: [(2, ["run-key"])],
+                    }
+                )
             with self.assertRaisesRegex(ValueError, "only write"):
                 book.write({"Human Curated": [(2, ["protected"])]})
         self.assertEqual(write.call_count, 3)
         resize, first_write, replay = write.call_args_list
-        self.assertEqual(resize.kwargs["json"], {
-            "requests": [{"appendDimension": {"sheetId": 1, "dimension": "ROWS", "length": 1}}],
-        })
+        self.assertEqual(
+            resize.kwargs["json"],
+            {
+                "requests": [
+                    {
+                        "appendDimension": {
+                            "sheetId": 1,
+                            "dimension": "ROWS",
+                            "length": 1,
+                        }
+                    },
+                    {
+                        "appendDimension": {
+                            "sheetId": 1,
+                            "dimension": "COLUMNS",
+                            "length": 7,
+                        }
+                    },
+                ],
+            },
+        )
         self.assertEqual(first_write.kwargs["json"], replay.kwargs["json"])
-        self.assertEqual(first_write.kwargs["json"]["data"][0]["range"], "'LoScraper Results'!A1001")
+        self.assertEqual(
+            first_write.kwargs["json"]["data"][0]["range"], "'LoScraper Results'!A1001"
+        )
 
     def test_fresh_search_only_writes_checked_nonseed_sources(self) -> None:
         receipt = (

@@ -11,8 +11,9 @@ GitHub run to **LoScraper Runs**. The job reads the existing keys before any
 write and uses fixed row positions. After a writeback error, rerun the failed
 sync job to reuse the collection artifact. Keep the Results and Runs tabs
 under a single writer and leave the city tabs available for manual curation.
-The job checks destination grid capacity before writing. It extends only
-Results and Runs when a stable row key needs space beyond the current grid.
+The job checks destination grid capacity before writing. It extends rows or
+columns only in Results and Runs, leaving the city tabs and Human Curated
+available for manual entries.
 The sync saves `discover-review-intake` with stable result IDs, original row
 IDs, source links, check dates, and reasons for holds. It pins the source
 manifest's digest. Use that review queue to record exact branch and licensing
@@ -73,8 +74,9 @@ whose immutable `discover-reviewed-evidence` artifact contains:
   `DISCOVER_APPROVED_BATCH_SHA256` to the digest from its approval record.
 - Optional `venue-decisions.json` with reviewed branch-theme decisions.
   The workbook rechecks each distinct photo once and writes current outcomes
-  to Results by `city|theme|venue`. The review artifact keeps the exact
-  display and original URLs, attribution, license, dates, and hold reasons.
+  to Results by `city|theme|venue`. The Results row and review artifact include
+  the branch address, theme evidence link, display and original image links,
+  attribution, license, review dates, workbook lead IDs, and the decision reason.
 
 The Monday job builds the digest-pinned review packet, checks live photo
 bytes, and attaches the result even when an audit finds a gap. The previous

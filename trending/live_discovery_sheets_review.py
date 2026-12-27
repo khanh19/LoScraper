@@ -19,6 +19,17 @@ from trending.live_discovery_review import (
 from trending.live_discovery_sample import CATALOG
 from trending.live_discovery_sheets import CITY_TABS, RESULTS, Workbook, upsert_rows
 
+SOURCE_COLUMNS = 13
+REVIEW_COLUMNS = (
+    "Branch address",
+    "Theme evidence URL",
+    "Display photo URL",
+    "Original photo file URL",
+    "Photo credit",
+    "Theme verified on",
+    "Workbook lead IDs",
+)
+
 
 @dataclass(frozen=True, kw_only=True)
 class BranchDecision:
@@ -58,12 +69,28 @@ class BranchDecision:
         )
 
     def result_row(self, *, checked_on: date, hold_reason: str | None) -> list[str]:
-        """Keep the existing Results columns and machine-owned status vocabulary."""
+        """Keep the Results keys and add the evidence needed to check each decision."""
         return [
-            self.key, CITY_TABS[self.city_id].split(" ·")[0], self.theme_id,
-            self.display_name, self.venue_id, self.source_row_ids[0] if self.source_row_ids else "",
-            self.branch_source_url, self.operating_source_url, self.photo_source_url, self.photo_license_url,
-            checked_on.isoformat(), "Held" if hold_reason else "Verified", hold_reason or self.reason,
+            self.key,
+            CITY_TABS[self.city_id].split(" ·")[0],
+            self.theme_id,
+            self.display_name,
+            self.venue_id,
+            self.source_row_ids[0] if self.source_row_ids else "",
+            self.branch_source_url,
+            self.operating_source_url,
+            self.photo_source_url,
+            self.photo_license_url,
+            checked_on.isoformat(),
+            "Held" if hold_reason else "Verified",
+            hold_reason or self.reason,
+            self.branch_address,
+            self.source_url,
+            self.photo_url,
+            self.photo_original_url or self.photo_url,
+            self.photo_credit,
+            self.verified_on,
+            ", ".join(self.source_row_ids),
         ]
 
 
@@ -101,11 +128,30 @@ def read_decisions(payload: bytes, *, as_of: date) -> list[BranchDecision]:
 
 
 def sync_decisions(
-    book: Workbook, decisions: list[BranchDecision], *, as_of: date,
-    allowed_hosts: frozenset[str], evidence_path: Path,
+    book: Workbook,
+    decisions: list[BranchDecision],
+    *,
+    as_of: date,
+    allowed_hosts: frozenset[str],
+    evidence_path: Path,
 ) -> None:
     """Check each asset once, then upsert the current evidence for every theme."""
-    venues = {(item.venue_id, item.photo_url, item.photo_sha256): item.venue() for item in decisions}
+    if not decisions:
+        evidence_path.write_text("[]\n", encoding="utf-8")
+        return
+    headers = book.read(RESULTS, "1:1")
+    if not headers or len(headers[0]) < SOURCE_COLUMNS:
+        raise ValueError("The Results tab is missing the existing source columns.")
+    header = headers[0]
+    for current, expected in zip(header[SOURCE_COLUMNS:], REVIEW_COLUMNS):
+        if current and current != expected:
+            raise ValueError("A Results evidence column is already in use.")
+    reviewed_header = [*header[:SOURCE_COLUMNS], *REVIEW_COLUMNS]
+    existing = book.read(RESULTS, "A1:M")
+    venues = {
+        (item.venue_id, item.photo_url, item.photo_sha256): item.venue()
+        for item in decisions
+    }
     checks = {
         (check.place_id, check.url, check.sha256): check
         for check in audit_venues(venues.values(), allowed_hosts=allowed_hosts)
@@ -115,12 +161,19 @@ def sync_decisions(
     for decision in decisions:
         check = checks[(decision.venue_id, decision.photo_url, decision.photo_sha256)]
         rows.append(decision.result_row(checked_on=as_of, hold_reason=check.reason))
-        evidence.append({
-            **asdict(decision), "result_id": decision.key,
-            "live_status": check.status, "live_hold": check.reason, "live_checked_on": as_of.isoformat(),
-        })
-    evidence_path.write_text(json.dumps(evidence, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    book.write({RESULTS: upsert_rows(book.read(RESULTS, "A1:M"), rows)})
+        evidence.append(
+            {
+                **asdict(decision),
+                "result_id": decision.key,
+                "live_status": check.status,
+                "live_hold": check.reason,
+                "live_checked_on": as_of.isoformat(),
+            }
+        )
+    evidence_path.write_text(
+        json.dumps(evidence, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    book.write({RESULTS: [(1, reviewed_header), *upsert_rows(existing, rows)]})
 
 
 def main() -> None:
