@@ -42,7 +42,8 @@ class EngineStore:
     def get(self, key: str) -> DictRow | None:
         return self.db.execute('SELECT * FROM discovery_engine_requests WHERE id=%s', (key,)).fetchone()
 
-    def reserve(self, provider, operation, inputs, micros, units=1, remaining=None, verified_at=None):
+    def reserve(self, provider, operation, inputs, micros, units=1, remaining=None, verified_at=None,
+                *, remaining_micros: int | None = None):
         if provider not in CAPS or type(micros) is not int or micros < 0 or type(units) is not int or units < 1:
             raise ValueError('invalid_reservation')
         key = self.key(provider, operation, inputs)
@@ -69,13 +70,18 @@ class EngineStore:
                 raise ProviderDisabled('campaign_budget_exhausted')
             if provider == 'openai' and totals['lifetime'] + micros > 250_000_000:
                 raise ProviderDisabled('openai_lifetime_budget_exhausted')
-            if remaining is not None:
+            if remaining is not None or remaining_micros is not None:
                 # Snapshot balances may lag; count all use since verification and
                 # unresolved older reservations, never just completed jobs.
-                pending = self.db.execute('''SELECT coalesce(sum(units),0) n FROM discovery_engine_requests
+                pending = self.db.execute('''SELECT
+                        coalesce(sum(units),0) AS units,
+                        coalesce(sum(greatest(reserved_usd_micros,coalesce(actual_usd_micros,0))),0) AS micros
+                        FROM discovery_engine_requests
                     WHERE provider=%s AND (created_at >= %s OR status <> 'complete')''',
-                    (provider,verified_at)).fetchone()['n']
-                if units + pending > remaining:
+                    (provider,verified_at)).fetchone()
+                if remaining is not None and units + pending['units'] > remaining:
+                    raise ProviderDisabled('verified_allowance_exhausted')
+                if remaining_micros is not None and micros + pending['micros'] > remaining_micros:
                     raise ProviderDisabled('verified_allowance_exhausted')
             row = self.db.execute('''INSERT INTO discovery_engine_requests
                 (id,campaign,provider,operation,status,reserved_usd_micros,units,input_hash)

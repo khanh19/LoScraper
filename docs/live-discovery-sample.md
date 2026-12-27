@@ -58,6 +58,13 @@ Omit `--execute` to validate the inputs without a request. The receipt includes
 cited URLs, model notes, usage, and the reserved and estimated actual cost.
 Reopen the cited pages and verify accepted evidence before using it in an edition.
 
+For an exact branch, pass `--tiktok-results 6` to use Apify through the same
+ledger. Set `APIFY_API_KEY` and put the venue name and street address in the
+query. The command keeps the full $1 accounting reservation and checks the
+provider's free allowance. The receipt contains original post links and
+captions for verification. If a run is pending, repeat the same query and
+result count with a new output path to retrieve that run.
+
 The first run completed four searches per city with 103 distinct links across
 websites, TikTok, Instagram, and Facebook. No paid usage was authorized by this
 command. The sample does not establish venue or itinerary readiness.
