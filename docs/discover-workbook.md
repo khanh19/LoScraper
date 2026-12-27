@@ -10,6 +10,8 @@ GitHub run to **LoScraper Runs**. The job reads the existing keys before any
 write and uses fixed row positions. After a writeback error, rerun the failed
 sync job to reuse the collection artifact. Keep the Results and Runs tabs
 under a single writer and leave the city tabs available for manual curation.
+The job checks destination grid capacity before writing. It extends only
+Results and Runs when a stable row key needs space beyond the current grid.
 
 ## Enable the job
 

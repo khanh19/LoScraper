@@ -112,12 +112,18 @@ class Workbook:
         ]
 
     def write(self, changes: dict[str, list[tuple[int, list[str]]]]) -> None:
+        if changes.keys() - {RESULTS, RUNS}:
+            raise ValueError("Workbook sync can only write to the Results and Runs tabs.")
         data = [
             {"range": f"'{tab}'!A{number}", "values": [row]}
             for tab, entries in changes.items()
             for number, row in entries
         ]
         if data:
+            self.ensure_rows({
+                tab: max(number for number, _ in entries)
+                for tab, entries in changes.items() if entries
+            })
             response = requests.post(
                 f"{self.endpoint}/values:batchUpdate",
                 headers=self.headers,
@@ -125,6 +131,37 @@ class Workbook:
                 timeout=30,
             )
             response.raise_for_status()
+
+    def ensure_rows(self, required: dict[str, int]) -> None:
+        """Grow the two machine-owned grids before writing beyond their current size."""
+        response = requests.get(
+            self.endpoint,
+            headers=self.headers,
+            params={"fields": "sheets(properties(sheetId,title,gridProperties(rowCount)))"},
+            timeout=30,
+        )
+        response.raise_for_status()
+        grids = {
+            sheet["properties"]["title"]: sheet["properties"]
+            for sheet in response.json()["sheets"]
+        }
+        if required.keys() - grids.keys():
+            raise ValueError("The workbook is missing a sync destination tab.")
+        expansions = []
+        for tab, last_row in required.items():
+            grid = grids[tab]
+            extra = last_row - grid["gridProperties"]["rowCount"]
+            if extra > 0:
+                expansions.append({
+                    "appendDimension": {"sheetId": grid["sheetId"], "dimension": "ROWS", "length": extra},
+                })
+        if expansions:
+            requests.post(
+                f"{self.endpoint}:batchUpdate",
+                headers=self.headers,
+                json={"requests": expansions},
+                timeout=30,
+            ).raise_for_status()
 
 
 def prepare(
