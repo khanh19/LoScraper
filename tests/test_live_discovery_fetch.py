@@ -102,3 +102,18 @@ class LiveDiscoveryFetchTests(TestCase):
                     "html.parser",
                 )
                 self.assertEqual(read_page(page), (text, "2026-11-28"))
+
+    def test_one_fetch_keeps_separate_city_evidence(self) -> None:
+        url = "https://example.org/two-cities/"
+        article = "Independent venue reporting covering two distinct locations and operating hours. " * 3
+        client = Mock()
+        client.get.return_value = BeautifulSoup(f"<article>{article}</article>", "html.parser")
+        with TemporaryDirectory() as directory:
+            destination = Path(directory) / "sources"
+            collect_sources(
+                [SourceLink("hanoi", url), SourceLink("hcmc", url)], destination=destination,
+                client=client, allowed_hosts={"example.org"}, as_of=date(2026, 12, 26),
+            )
+            rows = [json.loads(line) for line in (destination / "manifest.jsonl").read_text().splitlines()]
+            self.assertEqual([read_source(destination / row["filename"]).city for row in rows], ["hanoi", "hcmc"])
+        client.get.assert_called_once_with(url, {"example.org"})

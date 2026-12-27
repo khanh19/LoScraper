@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 from dataclasses import asdict, dataclass
@@ -178,7 +179,7 @@ def prepare(
         raise ValueError(f"Priority themes are outside the approved catalog: {invalid_pairs}")
     aliases = {
         label.casefold(): theme["id"]
-        for theme in catalog["themes"] + catalog["proposed_themes"]
+        for theme in catalog["themes"]
         for label in (theme["vi"], theme["en"])
     }
     seeds = [
@@ -218,9 +219,8 @@ def publish_checks(
         Seed(**row)
         for row in json.loads((directory / "seeds.json").read_text(encoding="utf-8"))
     ]
-    reports = [
-        json.loads(line) for line in manifest.read_text(encoding="utf-8").splitlines()
-    ]
+    captured_manifest = manifest.read_bytes()
+    reports = [json.loads(line) for line in captured_manifest.decode("utf-8").splitlines()]
     checks = {(row["city"], canonical(row["url"])): row for row in reports}
     existing = book.read(RESULTS, "A1:M")
     reviewed = {
@@ -253,6 +253,24 @@ def publish_checks(
         "Source checks only. Branch and photo review still required.",
         "",
     ]
+    (directory / "review-intake.json").write_text(
+        json.dumps({
+            "run_id": run_key,
+            "checked_on": day,
+            "status": "awaiting_branch_and_photo_review",
+            "source_manifest_sha256": hashlib.sha256(captured_manifest).hexdigest(),
+            "workbook_seeds": len(seeds),
+            "results": [
+                {
+                    "id": row[0], "city": row[1], "theme": row[2], "venue": row[3],
+                    "original_row_id": row[5], "source_url": row[6], "checked_on": row[10],
+                    "status": row[11], "reason": row[12],
+                }
+                for row in rows
+            ],
+        }, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
     book.write(
         {
             RESULTS: upsert_rows(existing, rows),

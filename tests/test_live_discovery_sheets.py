@@ -1,9 +1,10 @@
 """Test workbook ownership boundaries and repeatable writeback."""
 
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from trending.live_discovery_sheets import (
     RESULTS,
@@ -11,6 +12,7 @@ from trending.live_discovery_sheets import (
     Seed,
     Workbook,
     fresh_results,
+    prepare,
     seed_rows,
     upsert_rows,
     work_queue,
@@ -18,6 +20,19 @@ from trending.live_discovery_sheets import (
 
 
 class WorkbookSyncTests(TestCase):
+    def test_prepare_uses_only_the_current_catalog_and_keeps_original_row_ids(self) -> None:
+        book = Mock()
+        book.read.side_effect = lambda tab, _cells: [[
+            "HN-NH-06-1", "Nhà hàng", "Top 10 quán ngon dưới 100k", "1",
+            "https://example.org/venue", "Website", "Test venue",
+        ]] if tab == "Hà Nội" else []
+        with TemporaryDirectory() as directory:
+            output = Path(directory)
+            prepare(book, output=output, week=0, priority=frozenset({("hanoi", "restaurants-6")}))
+            rows = json.loads((output / "seeds.json").read_bytes())
+        self.assertEqual([(row["row_id"], row["theme"]) for row in rows], [("HN-NH-06-1", "restaurants-6")])
+        book.write.assert_not_called()
+
     def test_read_public_fields_only(self) -> None:
         data = [
             "HN-1",

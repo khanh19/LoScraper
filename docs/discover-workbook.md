@@ -2,7 +2,8 @@
 
 Weekly Discover collection reads the three city tabs and retains their original
 row IDs. The workbook job rotates through up to 15 existing public sources
-and checks up to 15 fresh search leads. It retains source failures and holds
+and checks fresh search leads with a combined limit of 30 original sources.
+The seed queue comes first, and the crawler deduplicates original URLs. It retains source failures and holds
 in the same receipt. A fetched page still needs branch and photo review.
 
 The sync writes current rows to **LoScraper Results** and one record per
@@ -12,6 +13,10 @@ sync job to reuse the collection artifact. Keep the Results and Runs tabs
 under a single writer and leave the city tabs available for manual curation.
 The job checks destination grid capacity before writing. It extends only
 Results and Runs when a stable row key needs space beyond the current grid.
+The sync saves `discover-review-intake` with stable result IDs, original row
+IDs, source links, check dates, and reasons for holds. It pins the source
+manifest's digest. Use that review queue to record exact branch and licensing
+decisions before feeding candidates into the weekly batch compiler.
 
 ## Enable the job
 
@@ -29,7 +34,8 @@ The workflow replaces the older scheduled lead collection while enabled.
 The older workflow remains available for targeted manual searches.
 
 `DISCOVER_SHEETS_FRESH_SEARCH_ENABLED` enables fresh SerpApi queries using
-the existing included quota and reserve. Quota deferrals produce an OpenAI
+the existing included quota and reserve, with public news RSS as a fallback.
+Quota deferrals produce an OpenAI
 fallback plan in the artifact. Execute it on the canonical accounting host.
 The GitHub runner has no paid OpenAI or Apify credential and no access to
 the canonical spend ledger. Use the capped local provider workflows for
@@ -51,5 +57,25 @@ hcmc:hcmc-2
 ```
 
 These pairs can also be passed as repeated `--priority` options to the local
-`prepare` command. They affect the workbook's source queue. Theme fit, branch
+`prepare` and source collection commands. They prioritize both the workbook
+source queue and fresh website and social queries under the same limits. Theme fit, branch
 identity, photo rights and publication approval still require their own evidence.
+
+## Assemble the weekly review
+
+Set `DISCOVER_REVIEW_EVIDENCE_RUN` to the same-repository GitHub Actions run
+whose immutable `discover-reviewed-evidence` artifact contains:
+
+- `themes/<city>__<theme>.json` with reviewed candidates for each city and theme.
+- `plans.json` with reviewed Plans, and `photo-holds.json` with current holds.
+- `photos/` with the reviewed photos named by SHA-256.
+- `previous-approved.json` when there is an earlier approved batch. Set
+  `DISCOVER_APPROVED_BATCH_SHA256` to the digest from its approval record.
+
+The Monday job builds the digest-pinned review packet, checks live photo
+bytes, and attaches the result even when an audit finds a gap. The previous
+batch check uses current evidence and reports retention, a needed live
+recheck, or a needed withdrawal decision. Review those findings with Stephen.
+Use `DISCOVER_PHOTO_HOSTS` for explicitly reviewed public photo delivery hosts.
+The review job uses read access to repository artifacts and has no database
+publication step.
