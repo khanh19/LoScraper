@@ -26,6 +26,7 @@ from trending.live_discovery_weekly import (
     ApprovedBatch,
     ThemeInput,
     assemble_packet,
+    candidate_live_review,
     retention_review,
 )
 
@@ -384,6 +385,39 @@ class LiveDiscoveryWeeklyTests(unittest.TestCase):
                 )
             with self.assertRaisesRegex(ValueError, "unverified image"):
                 verify_live_photo_receipt(receipt, editions=editions, expected_digest=digest, now=now)
+
+    def test_failed_candidate_photo_preserves_the_previous_list_for_review(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory)
+            ranked = assemble_packet(
+                inputs=[ThemeInput("hanoi", "restaurants-1", make_ranked_theme_files(cache))],
+                plans=None, as_of=REVIEW_DATE, photo_directory=cache,
+            )
+            assert ranked.candidate is not None
+            digest = hashlib.sha256(ranked.candidate).hexdigest()
+            now = datetime.combine(REVIEW_DATE, datetime.min.time(), tzinfo=UTC)
+            edition, = read_editions(ranked.candidate)
+            rows = [
+                {"place_id": venue.place_id, "sha256": venue.photo_sha256, "url": venue.photo_url, "status": "verified"}
+                for venue in edition.venues
+            ]
+            receipt = {"batch_sha256": digest, "checked_at": now.isoformat(), "checked": 10, "verified": 10, "photos": rows}
+            approved = ApprovedBatch(ranked.candidate, digest, json.dumps(receipt).encode())
+            rows[0].update(status="held", reason="photo_http_403")
+            held = json.dumps({**receipt, "verified": 9}).encode()
+
+            [live_result] = candidate_live_review(ranked.candidate, held, now=now)
+            self.assertEqual(live_result["photo_rechecks"], [rows[0]["place_id"]])
+            self.assertEqual(live_result["status"], "live_recheck_required")
+            [retention] = retention_review(
+                approved, ranked=ranked, as_of=REVIEW_DATE, holds={}, photo_directory=cache,
+                now=now, candidate_live_receipt=held,
+            )
+            self.assertEqual(retention["status"], "eligible_to_retain_for_review")
+            self.assertEqual(retention_review(
+                approved, ranked=ranked, as_of=REVIEW_DATE, holds={}, photo_directory=cache,
+                now=now, candidate_live_receipt=approved.live_photo_receipt,
+            ), [])
 
 
 def make_ranked_theme_files(cache: Path) -> bytes:

@@ -86,8 +86,10 @@ bytes, and attaches the result even when an audit finds a gap. The previous
 batch check uses current evidence and reports retention, a needed live
 recheck, or a needed withdrawal decision for each list. One failed image
 does not invalidate an unaffected list when the complete prior audit covers
-its exact photos. Publication still requires every photo in the candidate
-batch to pass. Review those findings with Stephen.
+its exact photos. A proposed replacement suppresses retention review only
+after its own photos pass the live audit. The batch report includes the
+venue IDs that need a photo recheck. Publication still requires every photo
+in the candidate batch to pass. Review those findings with Stephen.
 Use `DISCOVER_PHOTO_HOSTS` for explicitly reviewed public photo delivery hosts.
 The review job uses read access to repository artifacts and has no database
 publication step.

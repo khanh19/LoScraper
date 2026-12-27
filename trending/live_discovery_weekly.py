@@ -69,16 +69,18 @@ class ApprovedBatch:
 
 def retention_review(
     approved: ApprovedBatch, *, ranked: ReviewPacket, as_of: date, holds: PhotoHolds,
-    photo_directory: Path, now: datetime,
+    photo_directory: Path, now: datetime, candidate_live_receipt: bytes | None = None,
 ) -> list[dict[str, str]]:
     """Flag retention eligibility without changing the approved list or database."""
     if hashlib.sha256(approved.content).hexdigest() != approved.sha256:
         raise ValueError("The previous approved packet does not match its pinned SHA-256.")
     previous = read_editions(approved.content)
     fresh = {
-        (item.city, item.key) for item in read_editions(ranked.candidate) if item.kind == "theme"
-    } if ranked.candidate is not None else set()
-    current_photos = previous_verified_photos(approved, editions=previous, now=now)
+        (row["city"], row["key"])
+        for row in candidate_live_review(ranked.candidate, candidate_live_receipt, now=now)
+        if row["kind"] == "theme" and row["status"] == "live_verified"
+    }
+    current_photos = verified_audit_photos(approved, editions=previous, now=now)
     results = []
     for item in previous:
         if item.kind != "theme" or (item.city, item.key) in fresh:
@@ -101,10 +103,10 @@ def retention_review(
     return results
 
 
-def previous_verified_photos(
+def verified_audit_photos(
     approved: ApprovedBatch, *, editions: list[Edition], now: datetime
 ) -> set[tuple[str, str, str]]:
-    """Read only the verified photos from a complete, digest-pinned prior audit."""
+    """Read only the verified photos from a complete, digest-pinned audit."""
     if approved.live_photo_receipt is None:
         return set()
     try:
@@ -114,6 +116,29 @@ def previous_verified_photos(
     except (TypeError, ValueError):
         return set()
     return {(check.place_id, check.url, check.sha256) for check in checks if check.status == "verified"}
+
+
+def candidate_live_review(
+    candidate: bytes | None, receipt: bytes | None, *, now: datetime,
+) -> list[dict[str, object]]:
+    """Report each candidate edition against the live audit of its exact digest."""
+    if candidate is None:
+        return []
+    editions = read_editions(candidate)
+    batch = ApprovedBatch(candidate, hashlib.sha256(candidate).hexdigest(), receipt)
+    verified = verified_audit_photos(batch, editions=editions, now=now)
+    results: list[dict[str, object]] = []
+    for edition in editions:
+        held = [
+            venue.place_id for venue in edition.venues
+            if (venue.place_id, venue.photo_url, venue.photo_sha256) not in verified
+        ]
+        results.append({
+            "city": edition.city, "key": edition.key, "kind": edition.kind,
+            "status": "live_recheck_required" if held else "live_verified",
+            "photo_rechecks": held,
+        })
+    return results
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -363,6 +388,7 @@ def main() -> None:
     parser.add_argument("--previous-approved", type=Path)
     parser.add_argument("--previous-approved-sha256")
     parser.add_argument("--previous-approved-live-photos", type=Path)
+    parser.add_argument("--candidate-live-photos", type=Path)
     args = parser.parse_args()
     if bool(args.previous_approved) != bool(args.previous_approved_sha256) or (
         args.previous_approved_live_photos and not args.previous_approved
@@ -377,6 +403,12 @@ def main() -> None:
             photo_hold_payload=args.photo_holds.read_bytes() if args.photo_holds else None,
             reuse_photo_payload=args.reuse_photos_from.read_bytes() if args.reuse_photos_from else None,
         )
+        now = datetime.now(UTC)
+        candidate_live_receipt = args.candidate_live_photos.read_bytes() if args.candidate_live_photos else None
+        if args.candidate_live_photos:
+            packet.report["candidate_live_review"] = candidate_live_review(
+                packet.candidate, candidate_live_receipt, now=now,
+            )
         if args.previous_approved:
             approved = ApprovedBatch(
                 args.previous_approved.read_bytes(), args.previous_approved_sha256,
@@ -386,7 +418,7 @@ def main() -> None:
             packet.report["previous_approved_sha256"] = approved.sha256
             packet.report["retention_review"] = retention_review(
                 approved, ranked=packet, as_of=args.as_of, holds=holds,
-                photo_directory=args.photo_dir, now=datetime.now(UTC),
+                photo_directory=args.photo_dir, now=now, candidate_live_receipt=candidate_live_receipt,
             )
         args.output_dir.mkdir(mode=0o700)
         if packet.candidate is not None:
