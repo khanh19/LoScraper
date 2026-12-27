@@ -27,6 +27,7 @@ from trending.live_discovery_photographer import PHOTOGRAPHER_LICENSE, PUBLISHER
 from trending.live_discovery_review import (
     PHOTO_STORAGE_PREFIX,
     VenueEvidence,
+    photo_matches_source,
     read_editions,
 )
 
@@ -199,6 +200,22 @@ class LivePhotoAuditTests(TestCase):
         self.assertEqual(mismatch.reason, "photo_source_mismatch")
         self.assertEqual(uncleared.reason, "unverified_photo_license")
         validate.assert_not_called()
+
+    def test_youtube_preview_sheet_requires_exact_video_and_digest_pinned_mirror(self) -> None:
+        source = "https://www.youtube.com/watch?v=Exact123_45"
+        preview = "https://i.ytimg.com/sb/Exact123_45/storyboard3_L3/M10.jpg"
+        venue = replace(reviewed_venue(b"display frame", url=preview), photo_source=source)
+        mirror = f"https://{MIRROR_HOST}{PHOTO_STORAGE_PREFIX}{venue.photo_sha256}.jpg"
+        reviewed = replace(venue, photo_url=mirror, photo_original_url=preview)
+        self.assertTrue(photo_matches_source(reviewed))
+        self.assertFalse(photo_matches_source(venue))
+        for rejected in (
+            replace(reviewed, photo_source="https://www.youtube.com/watch?v=Other123_45"),
+            replace(reviewed, photo_original_url=preview + "?signature=temporary"),
+            replace(reviewed, photo_original_url=preview.replace("i.ytimg.com", "img.youtube.com")),
+            replace(reviewed, photo_url=mirror.replace(venue.photo_sha256, "f" * 64)),
+        ):
+            self.assertFalse(photo_matches_source(rejected))
 
     def test_panoramax_checks_current_grant_and_display_asset_before_fetching_photo(self) -> None:
         with BytesIO() as buffer:

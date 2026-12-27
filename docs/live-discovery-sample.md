@@ -500,6 +500,14 @@ read access only to this bucket and reserve uploads for the approved operator.
 The live photo audit requires the storage host in `--allow-host`, rechecks
 the provider's grant, then downloads and verifies the mirror's exact bytes.
 
+For a display crop taken from a creator's licensed YouTube video, keep the
+original watch page and attribution, specify the source thumbnail or exact
+public preview sheet, and use a digest-named Storage object for the cropped
+file. Keep the original bytes and SHA-256, frame time, crop bounds, changes,
+and resulting file SHA-256 in the review evidence. The display must be the
+reviewed frame from the exact venue. The original preview sheet may contain
+other scenes and cannot be used as the display URL.
+
 If a review hold covers an unavailable display URL, set its `delivery_url`
 to that URL and keep its photo digest. This holds the failed URL while letting
 the same bytes pass from a verified mirror. Leave `delivery_url` unset for

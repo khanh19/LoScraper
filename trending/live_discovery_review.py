@@ -279,6 +279,26 @@ def youtube_video_id(source: SplitResult) -> str | None:
     return match[1] if match is not None else None
 
 
+def youtube_photo_matches_source(
+    source: SplitResult, image: SplitResult, *, mirrored: bool,
+) -> bool:
+    """Tie a thumbnail or a mirrored preview-frame derivative to one video."""
+    video_id = youtube_video_id(source)
+    thumbnail = re.fullmatch(
+        r"/(?:vi|vi_webp)/([A-Za-z0-9_-]{11})/[A-Za-z0-9_-]+\.(?:jpg|webp)",
+        image.path,
+    )
+    if thumbnail is not None:
+        return thumbnail[1] == video_id
+    if not mirrored or image.netloc != "i.ytimg.com" or image.query or image.fragment:
+        return False
+    sheet = re.fullmatch(
+        r"/sb/([A-Za-z0-9_-]{11})/storyboard3_L[0-9]/M[0-9]+\.jpg",
+        image.path,
+    )
+    return sheet is not None and sheet[1] == video_id
+
+
 def photo_matches_source(venue: VenueEvidence) -> bool:
     """Cross-check display files against their original provider page."""
     source = urlsplit(venue.photo_source)
@@ -299,11 +319,9 @@ def photo_matches_source(venue: VenueEvidence) -> bool:
     if image.hostname == "live.staticflickr.com":
         return flickr_photo_matches_source(source, image)
     if image.hostname in YOUTUBE_PHOTO_HOSTS:
-        display = re.fullmatch(
-            r"/(?:vi|vi_webp)/([A-Za-z0-9_-]{11})/[A-Za-z0-9_-]+\.(?:jpg|webp)",
-            image.path,
+        return youtube_photo_matches_source(
+            source, image, mirrored=venue.photo_original_url is not None,
         )
-        return display is not None and display[1] == youtube_video_id(source)
     if image.hostname in PANORAMAX_IMAGE_HOSTS or source.hostname == PANORAMAX_SOURCE_HOST:
         return matches_panoramax_item(source, image)
     if PHOTOGRAPHER_HOST in (source.hostname, image.hostname):
