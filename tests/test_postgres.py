@@ -220,9 +220,12 @@ class Persistence(unittest.TestCase):
         c=candidate();self.store.upsert(c,NOW)
         self.store.cancel(c.source_slug,c.source_url,NOW)
         self.assertEqual(self.feed(),[])
-        self.store.upsert(c,NOW)
+        later = NOW + timedelta(minutes=1)
+        c.verified_at = later.isoformat()
+        self.store.upsert(c, later)
+        self.assertEqual(len(self.feed(later)), 1)
         self.store.register('ticketbox','Ticketbox',False)
-        self.assertEqual(self.feed(),[])
+        self.assertEqual(self.feed(later), [])
 
     def test_publisher_cancellation_preserves_identity_and_rejects_stale_replays(self):
         c = candidate()
@@ -247,6 +250,30 @@ class Persistence(unittest.TestCase):
         c.verified_at = checked.isoformat()
         self.store.upsert(c, checked)
         self.assertEqual(len(self.feed(checked)), 1)
+
+    def test_cancellation_wins_tied_active_replay_in_each_city(self) -> None:
+        addresses = {
+            "hanoi": "12 Tràng Tiền, Hà Nội",
+            "hcmc": "12 Nguyễn Huệ, TP. Hồ Chí Minh",
+            "danang": "10 Hải Phòng, Đà Nẵng",
+        }
+        for city, address in addresses.items():
+            with self.subTest(city=city):
+                event = candidate(city=city)
+                event.address = address
+                event.source_url = event.location_evidence = f"https://ticketbox.vn/{city}-12345"
+                item_id = self.store.upsert(event, NOW)
+                self.assertEqual(self.store.upsert(event, NOW), item_id)
+                self.assertEqual([row["id"] for row in self.feed(city=city)], [item_id])
+                self.assertTrue(self.store.cancel(event.source_slug, event.source_url, NOW, confirmed=True, city=city))
+                with self.assertRaisesRegex(ValueError, "stale_observation"):
+                    self.store.upsert(event, NOW + timedelta(minutes=1))
+                self.assertEqual(self.feed(city=city), [])
+
+                later = NOW + timedelta(minutes=2)
+                event.verified_at = later.isoformat()
+                self.assertEqual(self.store.upsert(event, later), item_id)
+                self.assertEqual([row["id"] for row in self.feed(later, city=city)], [item_id])
 
     def test_replay_cama_organizer_notice_keeps_one_saved_event(self) -> None:
         listing = "https://hanoigrapevine.com/2013/09/cama-festival-7-2"
@@ -288,6 +315,7 @@ class Persistence(unittest.TestCase):
         with (patch.dict(os.environ, {"DATABASE_URL": URL}),
               patch("trending.__main__.load_sources", return_value=config),
               patch("trending.__main__.PublicClient") as client,
+              patch("trending.images.permissions", return_value=[]),
               patch("trending.__main__.datetime") as clock, redirect_stdout(StringIO())):
             clock.now.return_value = when
             client.return_value.get.side_effect = lambda url, hosts, render=False: BeautifulSoup(
@@ -332,6 +360,7 @@ class Persistence(unittest.TestCase):
             return [], []
 
         with (patch.dict(os.environ, {'DATABASE_URL': URL}),
+              patch("trending.images.permissions", return_value=[]),
               patch('trending.__main__.datetime') as clock,
               patch('trending.__main__.collect_source', side_effect=collect),
               redirect_stdout(StringIO())):
@@ -642,6 +671,7 @@ class Persistence(unittest.TestCase):
                     on_candidate(row)
                 return [], failures
             with patch.dict(os.environ,{'DATABASE_URL':URL}),patch('trending.__main__.datetime',Clock), \
+                 patch("trending.images.permissions", return_value=[]), \
                  patch('trending.__main__.Store',return_value=self.store),patch.object(self.store,'close'), \
                  patch('trending.__main__.PublicClient'),patch('trending.__main__.collect_source',side_effect=collect), \
                  redirect_stdout(io.StringIO()):
@@ -699,6 +729,7 @@ class Persistence(unittest.TestCase):
                          supplemental=False, providers=False, refresh_existing=True, limit=12, out=None)
         adapters = {'ticketbox': Mock(return_value=ticketbox), 'ticketgo': Mock(return_value=ticketgo)}
         with patch.dict(os.environ, {'DATABASE_URL': URL}), patch('trending.__main__.datetime', clock), \
+             patch("trending.images.permissions", return_value=[]), \
              patch('trending.__main__.Store', return_value=self.store), patch.object(self.store, 'close'), \
              patch.dict('trending.adapters.CLASSES', adapters, clear=True), \
              patch('trending.__main__.PublicClient'), redirect_stdout(StringIO()):
@@ -739,6 +770,7 @@ class Persistence(unittest.TestCase):
             return [good,bad,write_bad,other],[]
         output=io.StringIO()
         with patch.dict(os.environ,{'DATABASE_URL':URL}),patch('trending.__main__.datetime',Clock),\
+             patch("trending.images.permissions", return_value=[]), \
              patch('trending.__main__.Store',return_value=self.store),patch.object(self.store,'close'),\
              patch('trending.__main__.PublicClient'),patch('trending.__main__.collect_source',side_effect=collect),\
              patch.object(self.store,'upsert',side_effect=upsert),redirect_stdout(output):
@@ -775,6 +807,7 @@ class Persistence(unittest.TestCase):
         output = StringIO()
         with patch.dict(os.environ, {'DATABASE_URL': URL}), \
              patch('trending.__main__.datetime', clock), \
+             patch("trending.images.permissions", return_value=[]), \
              patch('trending.__main__.Store', return_value=self.store), patch.object(self.store, 'close'), \
              patch('trending.__main__.PublicClient'), \
              patch('trending.__main__.collect_source', side_effect=[([first], []), ([saved, interrupted], [])]) as collect, \

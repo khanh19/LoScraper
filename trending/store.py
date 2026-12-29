@@ -258,14 +258,14 @@ class Store:
         p = c.payload()
         with self.db.transaction():
             self.db.execute("SELECT pg_advisory_xact_lock(hashtextextended('lo-discovery-import',0))")
-            known = self.db.execute("""SELECT o.id,o.item_id,i.kind,i.city_slug,i.fingerprint,o.published_at,o.verified_at,o.schedule_held_at
+            known = self.db.execute("""SELECT o.id,o.item_id,i.kind,i.city_slug,i.fingerprint,o.published_at,o.verified_at,o.schedule_held_at,o.status
                 FROM discovery_observations o JOIN discovery_items i ON i.id=o.item_id
                 WHERE source_slug=%s AND source_url=%s AND entry_key=%s""",
                                     (c.source_slug,c.source_url,c.entry_key)).fetchone()
             moving = False
             if not known and c.replaces_source_url and c.kind == 'event' and c.platform == 'web':
                 known = self.db.execute("""SELECT o.id,o.item_id,i.kind,i.city_slug,i.fingerprint,
-                    o.published_at,o.verified_at,o.schedule_held_at
+                    o.published_at,o.verified_at,o.schedule_held_at,o.status
                     FROM discovery_observations o JOIN discovery_items i ON i.id=o.item_id
                     WHERE source_slug=%s AND source_url=%s AND entry_key=''""",
                                         (c.source_slug,c.replaces_source_url)).fetchone()
@@ -277,7 +277,9 @@ class Store:
             if known:
                 checked_at = parse_time(c.verified_at)
                 held_at = known['schedule_held_at']
-                if checked_at < known['verified_at'] or (held_at and checked_at <= held_at):
+                # A cancelled page needs strictly newer evidence to reopen.
+                tied_cancellation = known["status"] == "cancelled" and checked_at == known["verified_at"]
+                if tied_cancellation or checked_at < known["verified_at"] or (held_at and checked_at <= held_at):
                     raise ValueError('stale_observation')
             if known and c.entry_key and c.kind == 'place' and known['published_at']:
                 # A rotating roundup date cannot rejuvenate an existing entry.
