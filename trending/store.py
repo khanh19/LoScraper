@@ -16,7 +16,11 @@ from trending.model import CONFIRMED_SCHEDULE_CONFLICT, Candidate, parse_time
 
 
 SOURCE_UPSERT = """INSERT INTO discovery_sources(slug,name,enabled,platform) VALUES (%s,%s,%s,%s)
-ON CONFLICT(slug) DO UPDATE SET name=excluded.name,enabled=excluded.enabled,platform=excluded.platform"""
+ON CONFLICT(slug) DO UPDATE
+SET name = excluded.name, enabled = excluded.enabled, platform = excluded.platform
+WHERE (discovery_sources.name, discovery_sources.enabled, discovery_sources.platform)
+      IS DISTINCT FROM (excluded.name, excluded.enabled, excluded.platform)
+"""
 
 # A withdrawn ID stays withdrawn even when an older collector retries its import.
 IMAGE_PERMISSION_UPSERT = """
@@ -224,10 +228,11 @@ class Store:
         with self.db.transaction():
             # Match parse_time for reviews without an offset, without changing the pooled session.
             self.db.execute("SET LOCAL TIME ZONE 'Asia/Ho_Chi_Minh'")
-            for record in records:
-                self.db.execute(
+            # psycopg pipelines these statements while preserving withdrawal order.
+            with self.db.cursor() as cursor:
+                cursor.executemany(
                     IMAGE_PERMISSION_UPSERT,
-                    (record["id"], Jsonb(record), record.get("revoked", False)),
+                    ((row["id"], Jsonb(row), row.get("revoked", False)) for row in records),
                 )
 
     def refresh_targets(self, slug, now, city=None):

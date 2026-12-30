@@ -921,6 +921,28 @@ class Persistence(unittest.TestCase):
         self.assertEqual(self.store.db.execute("""SELECT sum(reserved_units) AS units
             FROM discovery_provider_jobs WHERE pilot_id=%s AND provider='brightdata'""", (pilot,)).fetchone()['units'], 3)
 
+    def test_register_skips_unchanged_sources_and_applies_edits(self) -> None:
+        def version() -> dict[str, object]:
+            row = self.store.db.execute(
+                "SELECT ctid, name, enabled FROM discovery_sources WHERE slug = 'ticketbox'"
+            ).fetchone()
+            assert row is not None
+            return row
+
+        original = version()
+        self.store.register("ticketbox", "Ticketbox", True)
+        self.assertEqual(version(), original)
+        self.store.register("ticketbox", "New name", False)
+        changed = version()
+        self.assertEqual(changed["name"], "New name")
+        self.assertFalse(changed["enabled"])
+
+    def test_failed_grant_batch_rolls_back_earlier_rows(self) -> None:
+        with self.assertRaises(psycopg.errors.NotNullViolation):
+            self.store.sync_image_permissions([{"id": "first", "revoked": True}, {"id": None}])
+        grants = self.store.db.execute("SELECT id FROM discovery_image_permissions").fetchall()
+        self.assertEqual(grants, [])
+
     def test_refresh_rechecks_the_same_branch_photo_and_credit(self) -> None:
         """Refreshing without a local grant must not discard a reviewed database grant."""
         from trending.images import authorize

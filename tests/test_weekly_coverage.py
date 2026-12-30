@@ -13,6 +13,24 @@ from trending.model import CONFIRMED_SCHEDULE_CONFLICT, city_from_address
 from trending.http import FetchError
 
 class WeeklyCoverage(unittest.TestCase):
+    def test_image_grants_load_once_per_collection_and_refresh_on_retry(self) -> None:
+        adapter = Mock(spec=["fetch", "parse_many"])
+        adapter.fetch.return_value = BeautifulSoup("<main></main>", "html.parser")
+        event = candidate()
+        event.image_url = "https://example.com/a.jpg"
+        event.image_association_verified = True
+        adapter.parse_many.return_value = [event]
+        urls = ["https://example.com/a", "https://example.com/b"]
+        with patch.dict("trending.adapters.CLASSES", {"test": lambda *_: adapter}), \
+                patch("trending.images.permissions", return_value=[]) as load:
+            for run in (1, 2):
+                _, failures = collect_source("test", {"seeds": []}, Mock(), NOW,
+                                             extra_urls=urls, existing_only=True)
+                self.assertEqual(failures, [])
+                self.assertEqual(adapter.parse_many.call_count, run * 2)
+                self.assertEqual(load.call_count, run)
+                self.assertFalse(event.image_permitted)
+
     def test_repeated_fetch_failures_stop_source_without_erasing_success(self):
         fetched=[]
         class Adapter:
