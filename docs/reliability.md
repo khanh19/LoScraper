@@ -4,6 +4,21 @@ Validated **7 November 2026 New York / 8 November Vietnam** on `stephen-develop`
 This batch changes the website pipeline and backend eligibility; it does not enable
 social collection, production deployment, merging, or scheduling.
 
+## Read costs and publication
+
+Use `python -m trending.health` on a local database with the provider ledger.
+For each city it reads the weekly evaluator once for rejection counts and
+the combined evaluator once for planning, coverage and expiry. This reduces
+three-city reports from nine evaluator calls to six. The two windows have
+different withholding rules. Keep them separate.
+
+Production uses `trending.coverage` with the verified target and collector
+grants. A local health report cannot authorize publication. Keep one writer
+at a time and restrict the GitHub production environment to `main`. Compare
+receipts, retry counts and eligible totals before increasing collection size.
+If the target, branch, evidence or grants are wrong, stop and investigate.
+Never use a test fixture or an alternate branch to restore production.
+
 ## What changed
 
 - `trending/progress.py`, `__main__.py`, and `adapters.py`: a parent run receipt is
