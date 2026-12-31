@@ -3,12 +3,14 @@ import json
 import math
 import os
 import re
-from datetime import timedelta
+from collections.abc import Callable
+from datetime import datetime, timedelta
+from decimal import Decimal
 from urllib.parse import urlsplit, parse_qs
 
 import requests
 
-from .engine_store import digest
+from .engine_store import EngineStore, digest
 from .model import canonical, parse_time
 from .providers import ProviderDisabled, api_json, post_platform
 
@@ -65,10 +67,10 @@ def output_text(result):
 
 
 class OpenAI:
-    def __init__(self, ledger, request=provider_request):
+    def __init__(self, ledger: EngineStore, request: Callable[..., dict[str, object]] = provider_request) -> None:
         self.ledger,self.request=ledger,request
 
-    def call(self, operation, payload, image_count=0):
+    def call(self, operation: str, payload: dict[str, object], image_count: int = 0) -> object:
         key=os.environ.get('OPENAI_API_KEY')
         model=payload['model']
         if model not in RATES:raise ProviderDisabled('unpriced_model')
@@ -202,56 +204,117 @@ class YouTube:
         return self.videos(ids,city,now)
 
 
-class ApifyTikTok:
-    def __init__(self,ledger,request=provider_request):self.ledger,self.request=ledger,request
+def apify_cost_micros(amount: object) -> int | None:
+    """Preserve the reservation when Apify does not return a usable charge."""
+    if not isinstance(amount, (int, float)) or isinstance(amount, bool):
+        return None
+    dollars = Decimal(str(amount))
+    if not dollars.is_finite() or dollars < 0:
+        return None
+    return math.ceil(dollars * 1_000_000)
 
-    def discover(self,query,city,now):
+
+APIFY_TIKTOK_STANDARD_RESULTS = 10
+APIFY_TIKTOK_STANDARD_UNITS = 30
+APIFY_TIKTOK_MAX_TARGETED_RESULTS = APIFY_TIKTOK_STANDARD_RESULTS - 1
+APIFY_TIKTOK_RESERVE_MICROS = 1_000_000
+
+
+class ApifyTikTok:
+    def __init__(self, ledger: EngineStore, request: Callable[..., object] = provider_request) -> None:
+        self.ledger = ledger
+        self.request = request
+
+    def response_data(self, method: str, url: str, **options: object) -> dict[str, object]:
+        """Extract the Apify API envelope used by account and run endpoints."""
+        response = self.request(method, url, **options)
+        if not isinstance(response, dict) or not isinstance(data := response.get("data"), dict):
+            raise ProviderDisabled("invalid_apify_response")
+        return data
+
+    def discover(
+        self,
+        query: str,
+        city: str,
+        now: datetime,
+        *,
+        targeted_results: int | None = None,
+    ) -> list[dict[str, object]]:
+        """Fetch public post metadata, optionally narrowing an exact-venue query."""
+        if targeted_results is not None and (
+            type(targeted_results) is not int or not 1 <= targeted_results <= APIFY_TIKTOK_MAX_TARGETED_RESULTS
+        ):
+            raise ValueError("invalid_targeted_tiktok_result_limit")
+        results_per_query = targeted_results or APIFY_TIKTOK_STANDARD_RESULTS
+        result_limit = targeted_results or APIFY_TIKTOK_STANDARD_UNITS
         key=os.environ.get('APIFY_API_KEY')
         if not key:raise ProviderDisabled('apify_not_configured')
-        inputs={'searchQueries':[query],'resultsPerPage':10,'searchSection':'/video',
+        inputs={'searchQueries':[query],'resultsPerPage':results_per_query,'searchSection':'/video',
                 'shouldDownloadVideos':False,'shouldDownloadCovers':False,'shouldDownloadSlideshowImages':False}
         job=self.ledger.get(self.ledger.key('apify','tiktok_search',inputs))
         headers={'Authorization':'Bearer '+key}
         if not job:
-            account=self.request('GET','https://api.apify.com/v2/users/me',headers=headers).get('data',{})
-            limits=self.request('GET','https://api.apify.com/v2/users/me/limits',headers=headers).get('data',{})
-            plan=account.get('plan',{});maximum=limits.get('limits',{}).get('maxMonthlyUsageUsd')
-            used=limits.get('current',{}).get('monthlyUsageUsd');included=plan.get('monthlyUsageCreditsUsd')
-            cycle=limits.get('monthlyUsageCycle',{});start=parse_time(cycle.get('startAt'));end=parse_time(cycle.get('endAt'))
+            account = self.response_data('GET', 'https://api.apify.com/v2/users/me', headers=headers)
+            limits = self.response_data('GET', 'https://api.apify.com/v2/users/me/limits', headers=headers)
+            plan = account.get('plan')
+            allowance = limits.get('limits')
+            usage = limits.get('current')
+            cycle = limits.get('monthlyUsageCycle')
+            if not (
+                isinstance(plan, dict) and isinstance(allowance, dict)
+                and isinstance(usage, dict) and isinstance(cycle, dict)
+            ):
+                raise ProviderDisabled('apify_free_allowance_not_verified')
+            maximum = allowance.get('maxMonthlyUsageUsd')
+            used = usage.get('monthlyUsageUsd')
+            included = plan.get('monthlyUsageCreditsUsd')
+            start = parse_time(cycle.get('startAt'))
+            end = parse_time(cycle.get('endAt'))
             values=[maximum,used,included]
             if (not account.get('id') or plan.get('id')!='FREE' or plan.get('isEnabled') is not True or
                 plan.get('monthlyBasePriceUsd')!=0 or any(type(v) not in (int,float) or not math.isfinite(v) or v<0 for v in values) or
                 maximum>included or not start or not end or not start<=now<=end):
                 raise ProviderDisabled('apify_free_allowance_not_verified')
-            remaining=maximum-used
-            if remaining<1:raise ProviderDisabled('apify_free_allowance_exhausted')
-            at=now
-            # Each run reserves a full dollar and <=30 billable output records.
-            job,created=self.ledger.reserve('apify','tiktok_search',inputs,1_000_000,units=30,
-                remaining=int(remaining)*30,verified_at=at)
+            remaining = Decimal(str(maximum)) - Decimal(str(used))
+            remaining_micros = math.floor(remaining * 1_000_000)
+            if remaining_micros < APIFY_TIKTOK_RESERVE_MICROS:
+                raise ProviderDisabled('apify_free_allowance_exhausted')
+            # Keep the full dollar reserve. The narrower request consumes fewer result slots.
+            job,created=self.ledger.reserve('apify','tiktok_search',inputs,APIFY_TIKTOK_RESERVE_MICROS,
+                units=result_limit, remaining_micros=remaining_micros, verified_at=now)
             if not created:raise ProviderDisabled('apify_submission_already_reserved')
             self.ledger.update(job['id'],'unknown')
-            data=self.request('POST','https://api.apify.com/v2/acts/clockworks~tiktok-scraper/runs',headers=headers,
-                params={'maxTotalChargeUsd':.90,'maxItems':30,'timeout':120,'restartOnError':'false'},json=inputs).get('data',{})
+            data=self.response_data('POST','https://api.apify.com/v2/acts/clockworks~tiktok-scraper/runs',headers=headers,
+                params={'maxTotalChargeUsd':.90,'maxItems':result_limit,'timeout':120,'restartOnError':'false'},json=inputs)
             run_id=data.get('id')
             if not isinstance(run_id,str) or not re.fullmatch(r'[A-Za-z0-9]+',run_id):raise ProviderDisabled('apify_unknown_submission')
             self.ledger.update(job['id'],'submitted',provider_id=run_id,usage={
-                'account_id':account['id'],'free_remaining_before_run':remaining,'hard_monthly_limit_usd':maximum,
+                'account_id':account['id'],'free_remaining_before_run':float(remaining),'hard_monthly_limit_usd':maximum,
                 'build_id':data.get('buildId'),'verified_at':now.isoformat()})
             job=self.ledger.get(job['id'])
         if job['status']=='complete' and job['result'] is not None:
             return [{**r,'_source_verified_at':job['created_at'].isoformat()} for r in job['result']]
         if job['status']!='submitted':raise ProviderDisabled('apify_submission_already_reserved')
-        data=self.request('GET','https://api.apify.com/v2/actor-runs/'+job['provider_job_id'],headers=headers).get('data',{})
-        if data.get('status') in {'FAILED','ABORTED','TIMED-OUT'}:
-            self.ledger.update(job['id'],'failed');raise ProviderDisabled('apify_job_failed')
-        if data.get('status')!='SUCCEEDED':raise ProviderDisabled('apify_job_pending')
+        data=self.response_data('GET','https://api.apify.com/v2/actor-runs/'+job['provider_job_id'],headers=headers)
+        status = data.get('status')
+        if not isinstance(status, str) or status not in {'SUCCEEDED', 'FAILED', 'ABORTED', 'TIMED-OUT'}:
+            raise ProviderDisabled('apify_job_pending')
+        dollars = data.get('usageTotalUsd')
+        actual = apify_cost_micros(dollars)
+        ledger_status = 'submitted' if status == 'SUCCEEDED' else 'failed'
+        usage = {'usageTotalUsd': dollars} if actual is not None else None
+        self.ledger.update(job['id'], ledger_status, actual=actual, usage=usage)
+        if actual is not None and actual > job['reserved_usd_micros']:
+            raise ProviderDisabled('cost_exceeded_reservation')
+        if status != 'SUCCEEDED':
+            raise ProviderDisabled('apify_job_failed')
         dataset=data.get('defaultDatasetId','')
-        if not re.fullmatch(r'[A-Za-z0-9]+',dataset):raise ProviderDisabled('invalid_apify_dataset')
-        rows=self.request('GET',f'https://api.apify.com/v2/datasets/{dataset}/items',headers=headers,params={'limit':30,'clean':'true'})
+        if not isinstance(dataset, str) or not re.fullmatch(r'[A-Za-z0-9]+', dataset):
+            raise ProviderDisabled('invalid_apify_dataset')
+        rows=self.request('GET',f'https://api.apify.com/v2/datasets/{dataset}/items',headers=headers,params={'limit':result_limit,'clean':'true'})
         if not isinstance(rows,list):raise ProviderDisabled('invalid_apify_results')
         out=[]
-        for row in rows[:30]:
+        for row in rows[:result_limit]:
             url=row.get('webVideoUrl','')
             if post_platform(url)!='tiktok':continue
             author=row.get('authorMeta') or {};video=row.get('videoMeta') or {}
@@ -262,7 +325,7 @@ class ApifyTikTok:
                 'play_count':row.get('playCount'),'collect_count':row.get('collectCount'),
                 'is_ad':row.get('isAd'),'is_sponsored':row.get('isSponsored'),
                 'digg_count':row.get('diggCount'),'share_count':row.get('shareCount'),'comment_count':row.get('commentCount')})
-        self.ledger.update(job['id'],'complete',result=out,usage={'usageTotalUsd':data.get('usageTotalUsd')})
+        self.ledger.update(job['id'], 'complete', result=out)
         return out
 
 

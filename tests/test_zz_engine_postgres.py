@@ -65,6 +65,21 @@ class EnginePersistence(unittest.TestCase):
         self.engine.update(row['id'],'complete',actual=11)
         with self.assertRaisesRegex(ProviderDisabled,'overrun'):self.engine.reserve('openai','judge',{},10)
 
+    def test_small_apify_queries_reserve_full_dollars_across_campaigns(self) -> None:
+        verified_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+        rollout = EngineStore(self.store, live_discovery=True)
+        rollout.reserve("apify", "tiktok_search", {"query": "one"}, 1_000_000, units=6)
+        with self.assertRaisesRegex(ProviderDisabled, "verified_allowance_exhausted"):
+            self.engine.reserve(
+                "apify", "tiktok_search", {"query": "two"}, 1_000_000, units=6,
+                remaining_micros=1_500_000, verified_at=verified_at,
+            )
+        _, created = self.engine.reserve(
+            "apify", "tiktok_search", {"query": "two"}, 1_000_000, units=6,
+            remaining_micros=2_000_000, verified_at=verified_at,
+        )
+        self.assertTrue(created)
+
     def test_evidence_cache_preserves_original_verification_and_expires_content(self):
         p=package();identity=self.engine.evidence(p,{'title':'one'},{'verdict':'reject'},['held'])
         self.engine.evidence(p)
@@ -91,3 +106,49 @@ class EnginePersistence(unittest.TestCase):
             report=self.engine.health()
         self.assertEqual(before,self.engine.get(row['id']))
         self.assertFalse(report['routine_social_publication'])
+
+    def test_live_discovery_caps_openai_and_combined_providers(self) -> None:
+        rollout = EngineStore(self.store, live_discovery=True)
+        row, created = rollout.reserve("openai", "venue_leads", {"source": "one"}, 100_000_000)
+        self.assertTrue(created)
+        rollout.update(row["id"], "unknown")
+        with self.assertRaisesRegex(ProviderDisabled, "budget_exhausted"):
+            rollout.reserve("openai", "venue_leads", {"source": "two"}, 1)
+        rollout.reserve("apify", "venue_search", {"query": "one"}, 100_000_000)
+        with self.assertRaisesRegex(ProviderDisabled, "budget_exhausted"):
+            rollout.reserve("apify", "venue_search", {"query": "two"}, 1)
+        self.assertEqual(rollout.rollout_reserved(), 200_000_000)
+
+    def test_rollout_web_search_extension_preserves_legacy_and_monetary_limits(self) -> None:
+        rollout = EngineStore(self.store, live_discovery=True)
+        for index in range(30):
+            self.engine.reserve("openai", "web_search", {"query": index}, 1)
+        with self.assertRaisesRegex(ProviderDisabled, "operation_budget_exhausted"):
+            self.engine.reserve("openai", "web_search", {"query": 30}, 1)
+
+        for index in range(36):
+            rollout.reserve("openai", "web_search", {"query": index}, 2_000_000)
+        with self.assertRaisesRegex(ProviderDisabled, "operation_budget_exhausted"):
+            rollout.reserve("openai", "web_search", {"query": 36}, 1)
+        rollout.reserve("openai", "venue_extraction", {}, 28_000_000)
+        with self.assertRaisesRegex(ProviderDisabled, "campaign_budget_exhausted"):
+            rollout.reserve("openai", "venue_extraction", {"next": True}, 1)
+        self.assertEqual(rollout.rollout_reserved(), 100_000_000)
+
+    def test_live_discovery_concurrent_providers_share_one_cap(self) -> None:
+        def attempt(index: int) -> bool:
+            store = Store(URL)
+            try:
+                provider = "openai" if index == 0 else "apify"
+                EngineStore(store, live_discovery=True).reserve(
+                    provider, "test_reservation", {"index": index}, 75_000_000,
+                )
+                return True
+            except ProviderDisabled:
+                return False
+            finally:
+                store.close()
+
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            self.assertEqual(sum(pool.map(attempt, range(3))), 2)
+        self.assertEqual(EngineStore(self.store, live_discovery=True).rollout_reserved(), 150_000_000)
