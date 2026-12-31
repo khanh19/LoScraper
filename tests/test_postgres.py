@@ -76,6 +76,9 @@ class Persistence(unittest.TestCase):
     def tearDownClass(cls): cls.store.close()
 
     def setUp(self):
+        # Historical replays start before today's publisher grants. Tests that
+        # exercise image permissions supply their own dated records.
+        self.enterContext(patch("trending.images.permissions", return_value=[]))
         self.store.db.execute('TRUNCATE discovery_leads,discovery_verified_venues,discovery_publisher_accounts,discovery_bookmarks,discovery_image_permissions,discovery_pilots,discovery_items,discovery_provider_jobs,discovery_ingestion_runs CASCADE')
         self.store.register('ticketbox','Ticketbox',True)
 

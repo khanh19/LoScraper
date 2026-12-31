@@ -5,6 +5,8 @@ import unittest
 
 from psycopg.errors import CheckViolation
 
+from trending.engine_store import LIVE_DISCOVERY_WEB_SEARCH_LIMIT
+from trending.live_discovery_budget import read_budget
 from trending.store import Store
 
 
@@ -81,3 +83,36 @@ class WriterChecks(unittest.TestCase):
             rows.fetchall(),
             [{"status": "partial", "accepted": 1, "failed": 1, "reason": "http_404"}],
         )
+
+    def test_discover_budget_receipt_accounts_for_pending_and_larger_charges(self) -> None:
+        """The approval receipt preserves the same conservative bounds as reservations."""
+        self.store.db.execute("""
+            CREATE TEMP TABLE discovery_engine_requests (
+                campaign text NOT NULL, provider text NOT NULL, operation text NOT NULL, status text NOT NULL,
+                reserved_usd_micros bigint NOT NULL, actual_usd_micros bigint, result jsonb
+            )
+        """)
+        self.store.db.execute("""
+            INSERT INTO discovery_engine_requests VALUES
+                ('live-discovery-v1', 'openai', 'web_search', 'complete', 100, 30, '{"status":"incomplete"}'),
+                ('live-discovery-v1', 'openai', 'web_search', 'unknown', 200, NULL, NULL),
+                ('live-discovery-v1', 'openai', 'venue_leads', 'complete', 0, 0, NULL),
+                ('live-discovery-v1', 'apify', 'actor', 'complete', 300, 400, NULL),
+                ('earlier', 'openai', 'web_search', 'complete', 500, 200, NULL)
+        """)
+        receipt = read_budget(self.store.db)
+        self.assertEqual(receipt.openai_limit_usd_micros, 100_000_000)
+        self.assertEqual(receipt.rollout_limit_usd_micros, 200_000_000)
+        self.assertEqual(receipt.openai_committed_usd_micros, 300)
+        self.assertEqual(receipt.rollout_committed_usd_micros, 700)
+        self.assertEqual(receipt.openai_web_search_limit, LIVE_DISCOVERY_WEB_SEARCH_LIMIT)
+        self.assertEqual(receipt.openai_web_search_requests, 2)
+        self.assertEqual(receipt.openai_web_search_remaining, LIVE_DISCOVERY_WEB_SEARCH_LIMIT - 2)
+        self.assertTrue(receipt.has_accounting_overrun)
+        openai = receipt.providers[1]
+        self.assertEqual(openai.provider, "openai")
+        self.assertEqual(openai.estimated_actual_usd_micros, 30)
+        self.assertEqual(openai.unresolved_requests, 1)
+        self.assertEqual(openai.incomplete_responses, 1)
+        rows = self.store.db.execute("SELECT count(*) AS total FROM discovery_engine_requests")
+        self.assertEqual(rows.fetchone(), {"total": 5})
