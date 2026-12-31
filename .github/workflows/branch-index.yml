@@ -1,0 +1,26 @@
+name: Refresh approved search vectors
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '20 19 * * *'
+permissions:
+  contents: read
+concurrency: branch-vector-index
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main' && vars.LO_SEARCH_INDEX_ENABLED == 'true'
+    environment: search-index
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'psycopg[binary]==3.3.8'
+      - run: python -m trending.branch_index --apply
+        env:
+          LO_SEARCH_DATABASE_URL: ${{ secrets.LO_SEARCH_DATABASE_URL }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
