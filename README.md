@@ -182,7 +182,14 @@ and a restricted writer login. Use a TLS-verified direct connection or the
 project's session pooler. The production database must already have the reviewed
 backend schema and writer grants. Never reuse the staging or legacy secret.
 
-On the reviewed default branch, `inspect` verifies the exact connection and SQL
+Restrict the production GitHub environment to the reviewed `main` branch.
+Keep `main` as the default branch. The workflow requires both conditions on
+the ref, and the writer rejects missing refs, feature branches, PR refs and
+tags before database access. These checks complement the environment rule.
+Do not run a feature-branch writer against production or override its ref.
+Use disposable databases for tests and [local health checks](docs/reliability.md).
+
+On reviewed `main`, `inspect` verifies the exact connection and SQL
 permissions without writing. Enable `TRENDING_PRODUCTION_PUBLISH_ENABLED` only
 after verifying the project, schema, reader, restore and approved target pin.
 Use manual `full` for a bounded city canary, repeat it to verify stable IDs, then

@@ -8,7 +8,16 @@ import os
 import psycopg
 from psycopg.rows import dict_row
 
+from .coverage import summarize
 from .model import CITIES
+
+
+def _expiring(rows, now):
+    cutoff = now + timedelta(hours=24)
+    return [
+        str(row["item_id"]) for row in rows
+        if row["evidence_expires_at"] and row["evidence_expires_at"] <= cutoff
+    ]
 
 
 def report(db, cities, now=None):
@@ -27,19 +36,36 @@ def report(db, cities, now=None):
         feeds = {}
         coverage = []
         for city in cities:
-            from .coverage import summarize
-            evaluated = db.execute('SELECT * FROM public.discovery_evaluate(%s,%s)',(now,city)).fetchall()
-            eligible = [r for r in evaluated if r['reason']=='eligible']
-            feeds[city] = dict(eligible=dict(Counter(r['kind'] for r in eligible)),
-                eligible_total=len(eligible),empty=not eligible,
-                withheld=dict(Counter(r['reason'] for r in evaluated if r['reason']!='eligible')),
-                losing_last_fresh_evidence_within_24h=[str(r['item_id']) for r in eligible
-                    if r['evidence_expires_at'] and r['evidence_expires_at']<=now+timedelta(hours=24)])
-            planning = db.execute("SELECT * FROM public.discovery_evaluate_all(%s,%s) WHERE reason='eligible' AND payload->>'section'='planning'",(now,city)).fetchall()
-            feeds[city]['planning_total'] = len(planning)
-            all_evaluated=db.execute('SELECT * FROM public.discovery_evaluate_all(%s,%s)',(now,city)).fetchall()
-            feeds[city]['coverage']=summarize(all_evaluated,city)
-            feeds[city]['planning_nearing_expiry'] = [str(r['item_id']) for r in planning if r['evidence_expires_at'] and r['evidence_expires_at'] <= now+timedelta(hours=24)]
+            # Weekly rejection reasons differ from the 30-day window. Read them
+            # separately, but reuse one combined result for all planning metrics.
+            weekly = db.execute(
+                """SELECT item_id, kind, reason, evidence_expires_at
+                   FROM public.discovery_evaluate(%s, %s)""",
+                (now, city),
+            ).fetchall()
+            eligible = [row for row in weekly if row["reason"] == "eligible"]
+            combined = db.execute(
+                """SELECT item_id, reason, evidence_expires_at, payload
+                   FROM public.discovery_evaluate_all(%s, %s)
+                   WHERE reason = 'eligible'""",
+                (now, city),
+            ).fetchall()
+            planning = [
+                row for row in combined
+                if (row["payload"] or {}).get("section") == "planning"
+            ]
+            feeds[city] = {
+                "eligible": dict(Counter(row["kind"] for row in eligible)),
+                "eligible_total": len(eligible),
+                "empty": not eligible,
+                "withheld": dict(Counter(
+                    row["reason"] for row in weekly if row["reason"] != "eligible"
+                )),
+                "losing_last_fresh_evidence_within_24h": _expiring(eligible, now),
+                "planning_total": len(planning),
+                "coverage": summarize(combined, city),
+                "planning_nearing_expiry": _expiring(planning, now),
+            }
             for source in sources:
                 attempts = [r for r in runs if r['source_slug']==source['slug']
                     and (city in r['requested_cities'] or r['city_slug']==city or

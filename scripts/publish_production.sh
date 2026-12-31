@@ -13,6 +13,11 @@ if [ "$MODE" != inspect ] && [ "${PUBLISH_ENABLED:-}" != true ]; then
   echo 'Production publication is disabled.' >&2
   exit 1
 fi
+# A manual dispatch can select a feature ref. Check again before any DB work.
+if [ "$MODE" != inspect ] && [ "${GITHUB_REF:-}" != refs/heads/main ]; then
+  echo 'Production publication requires the main branch.' >&2
+  exit 1
+fi
 if [ -z "${DATABASE_ROOT_CA:-}" ]; then
   echo 'Missing production database trust bundle.' >&2
   exit 1

@@ -26,6 +26,13 @@ URL=os.environ.get('TRENDING_TEST_DATABASE_URL')
 BACKEND=Path(os.environ.get('LO_BACKEND_ROOT','../LoAppBackend'))
 
 
+def run_replay(args: Namespace) -> dict:
+    # These simulated collection dates predate the live grants. The fixture
+    # publishers have no photo rights, regardless of today's production file.
+    with patch("trending.images.permissions", return_value=[]):
+        return run(args)
+
+
 class FeedCard(TypedDict, total=False):
     """Selected fields asserted against the JSON from the real Discover query."""
 
@@ -295,7 +302,7 @@ class Persistence(unittest.TestCase):
             clock.now.return_value = when
             client.return_value.get.side_effect = lambda url, hosts, render=False: BeautifulSoup(
                 (fixtures / pages[url]).read_text(), "html.parser")
-            report = run(args)
+            report = run_replay(args)
         self.assertEqual(report["sources"]["hanoigrapevine"]["failed"], 0, report["sources"])
         self.assertEqual(client.return_value.get.call_count, 2)
 
@@ -339,7 +346,7 @@ class Persistence(unittest.TestCase):
               patch('trending.__main__.collect_source', side_effect=collect),
               redirect_stdout(StringIO())):
             clock.now.return_value = held_at
-            report = run(args)
+            report = run_replay(args)
         self.assertEqual(report['status'], 'complete')
         self.assertEqual(report['sources']['ticketbox']['reasons'][CONFIRMED_SCHEDULE_CONFLICT], 1)
         self.assertFalse(self.store.hold_schedule(rejected, held_at))
@@ -559,6 +566,29 @@ class Persistence(unittest.TestCase):
         d.occurrences[0].ends_at=(NOW+timedelta(days=1,hours=1)).isoformat()
         self.store.upsert(d,NOW);self.assertEqual(self.feed(),[])
 
+    def test_health_reads_the_combined_window_once_per_city(self) -> None:
+        from trending.health import report
+
+        event = candidate()
+        event.occurrences = [Occurrence(
+            (NOW + timedelta(days=12)).isoformat(),
+            (NOW + timedelta(days=12, hours=1)).isoformat(),
+        )]
+        self.store.upsert(event, NOW)
+        db = Mock(wraps=self.store.db)
+        cities = ["hanoi", "danang", "hcmc"]
+        health = report(db, cities, NOW)
+        evaluated = [
+            call.args[1] for call in db.execute.call_args_list
+            if "discovery_evaluate_all(" in call.args[0]
+        ]
+        self.assertEqual(evaluated, [(NOW, city) for city in cities])
+        hanoi = health["cities"]["hanoi"]
+        self.assertEqual(hanoi["eligible_total"], 0)
+        self.assertEqual(hanoi["planning_total"], 1)
+        self.assertEqual(hanoi["coverage"]["sections"], {"planning": 1})
+        self.assertEqual(health["cities"]["danang"]["planning_total"], 0)
+
     def test_health_agrees_with_api_and_is_read_only(self):
         from trending.health import report
         self.store.upsert(candidate('place'),NOW)
@@ -627,7 +657,6 @@ class Persistence(unittest.TestCase):
         from argparse import Namespace
         from contextlib import redirect_stdout
         import io
-        from trending.__main__ import run
         existing=candidate();self.store.upsert(existing,NOW)
         before=self.store.db.execute('SELECT verified_at FROM discovery_observations').fetchone()['verified_at']
         self.assertEqual(len(self.store.refresh_targets('ticketbox',NOW)),1)
@@ -648,7 +677,7 @@ class Persistence(unittest.TestCase):
                  patch('trending.__main__.Store',return_value=self.store),patch.object(self.store,'close'), \
                  patch('trending.__main__.PublicClient'),patch('trending.__main__.collect_source',side_effect=collect), \
                  redirect_stdout(io.StringIO()):
-                return run(args)
+                return run_replay(args)
         failed=execute([], [{'stage':'detail','reason':'http_503'}])
         self.assertNotEqual(failed['status'],'complete')
         self.assertEqual(self.store.db.execute('SELECT verified_at FROM discovery_observations').fetchone()['verified_at'],before)
@@ -706,7 +735,7 @@ class Persistence(unittest.TestCase):
              patch.dict('trending.adapters.CLASSES', adapters, clear=True), \
              patch('trending.__main__.PublicClient'), redirect_stdout(StringIO()):
             with self.assertRaises(KeyboardInterrupt):
-                run(args)
+                run_replay(args)
 
         self.assertEqual(verification_times()[pending.source_url], NOW)
         receipts = {r['source_slug']: (r['status'], r['accepted']) for r in self.store.db.execute(
@@ -719,7 +748,6 @@ class Persistence(unittest.TestCase):
         from contextlib import redirect_stdout
         from datetime import datetime
         import io
-        from trending.__main__ import run
         args=Namespace(sources='ticketbox,ticketgo',city=None,pilot=True,write_db=True,browser=False,
                        supplemental=False,providers=False,limit=12,out=None)
         class Clock:
@@ -745,7 +773,7 @@ class Persistence(unittest.TestCase):
              patch('trending.__main__.Store',return_value=self.store),patch.object(self.store,'close'),\
              patch('trending.__main__.PublicClient'),patch('trending.__main__.collect_source',side_effect=collect),\
              patch.object(self.store,'upsert',side_effect=upsert),redirect_stdout(output):
-            result=run(args)
+            result=run_replay(args)
         self.assertEqual(result['status'],'partial')
         self.assertEqual(result['sources']['ticketbox']['accepted'],2)
         self.assertEqual(result['sources']['ticketbox']['failed'],2)
@@ -783,7 +811,7 @@ class Persistence(unittest.TestCase):
              patch('trending.__main__.collect_source', side_effect=[([first], []), ([saved, interrupted], [])]) as collect, \
              patch.object(self.store, 'upsert', side_effect=import_candidate), redirect_stdout(output):
             with self.assertRaises(KeyboardInterrupt):
-                run(args)
+                run_replay(args)
 
         rows = self.store.db.execute('''SELECT source_slug,status,accepted,failed,diagnostics
             FROM discovery_ingestion_runs''').fetchall()

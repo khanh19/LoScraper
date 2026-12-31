@@ -141,6 +141,7 @@ class ProductionTarget(unittest.TestCase):
         base_env = {
             "PATH": os.environ["PATH"],
             "DATABASE_ROOT_CA": "fixture",
+            "GITHUB_REF": "refs/heads/main",
             "CITY": "hanoi",
         }
         for mode, enabled, expected in (
@@ -165,6 +166,22 @@ class ProductionTarget(unittest.TestCase):
                 if expected == 0:
                     self.assertIn("-m trending.production\n", result.stdout)
                     self.assertIn("--require-target-match", result.stdout)
+
+    def test_production_writer_blocks_non_main_before_database_access(self) -> None:
+        for ref in ("refs/heads/feature", "refs/tags/main", "", "refs/pull/42/merge"):
+            for mode in ("full", "refresh"):
+                with self.subTest(ref=ref, mode=mode):
+                    result = subprocess.run(
+                        ["bash", "scripts/publish_production.sh"],
+                        cwd=ROOT,
+                        env={"PATH": os.environ["PATH"], "GITHUB_REF": ref,
+                             "MODE": mode, "PUBLISH_ENABLED": "true"},
+                        capture_output=True,
+                        text=True,
+                        timeout=5,
+                    )
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn("requires the main branch", result.stderr)
 
     def test_legacy_workflow_has_no_database_credentials(self) -> None:
         legacy = (ROOT / ".github/workflows/scrape-events.yml").read_text(

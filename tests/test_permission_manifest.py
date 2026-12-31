@@ -23,6 +23,15 @@ GRANT = {
 
 
 class PermissionManifest(unittest.TestCase):
+    def test_current_manifest_is_valid_for_collection(self) -> None:
+        # Validate the file a real run would read, using the actual clock.
+        permissions(datetime.now(UTC))
+
+    def test_future_grant_is_rejected(self) -> None:
+        with patch("pathlib.Path.read_text", return_value=json.dumps([GRANT])):
+            with self.assertRaisesRegex(ValueError, "invalid_permission_review_date"):
+                permissions(NOW.replace(year=2025))
+
     def test_explicit_withdrawal_requires_a_boolean(self) -> None:
         for value in ("false", 1, None):
             with self.subTest(value=value):
