@@ -85,7 +85,16 @@ ON CONFLICT(source_slug,source_url,entry_key) DO UPDATE SET
     image_url=excluded.image_url,facts=excluded.facts
 RETURNING id"""
 
-SESSION_DELETE = "DELETE FROM discovery_occurrences WHERE observation_id=%s"
+# Preserve unchanged primary keys without requiring UPDATE privileges.
+# A corrected precision must also remove the previous row before the insert.
+SESSION_DELETE = """DELETE FROM discovery_occurrences old
+WHERE old.observation_id = %s
+AND NOT EXISTS (
+    SELECT 1 FROM unnest(%s::timestamptz[], %s::timestamptz[], %s::text[])
+        AS incoming(starts_at, ends_at, precision)
+    WHERE incoming.starts_at = old.starts_at AND incoming.ends_at = old.ends_at
+      AND incoming.precision = old.precision
+)"""
 
 SESSION_INSERT = """INSERT INTO discovery_occurrences(observation_id,starts_at,ends_at,precision)
 SELECT %s, starts_at, ends_at, precision
@@ -315,13 +324,15 @@ class Store:
                     (*values,p['fingerprint'])).fetchone()['id']
             observation_id = self.db.execute(OBSERVATION_UPSERT,(item_id,c.source_slug,c.source_url,c.entry_key,p['owner_key'],p['content_hash'],p['original_text'],c.location_evidence,
                                  c.published_at,c.verified_at,p['image_url'],Jsonb(c.metrics),Jsonb(facts))).fetchone()['id']
-            # Replace occurrences for THIS successfully parsed page only, inside its transaction.
-            self.db.execute(SESSION_DELETE,(observation_id,))
+            schedule = (
+                observation_id,
+                [session.starts_at for session in c.occurrences],
+                [session.ends_at for session in c.occurrences],
+                [session.precision for session in c.occurrences],
+            )
+            self.db.execute(SESSION_DELETE, schedule)
             if c.occurrences:
-                self.db.execute(SESSION_INSERT, (observation_id,
-                    [session.starts_at for session in c.occurrences],
-                    [session.ends_at for session in c.occurrences],
-                    [session.precision for session in c.occurrences]))
+                self.db.execute(SESSION_INSERT, schedule)
         return str(item_id)
 
     def cancel(
