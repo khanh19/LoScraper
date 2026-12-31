@@ -532,6 +532,32 @@ class Persistence(unittest.TestCase):
         self.assertEqual(row['verified_at'],NOW)
         self.assertEqual(len(self.feed()),1)
 
+    def test_replay_preserves_unchanged_occurrence_rows(self) -> None:
+        from trending.model import Occurrence
+        page = candidate()
+        item = self.store.upsert(page, NOW)
+
+        def sessions():
+            return self.store.db.execute("""
+                SELECT s.xmin::text AS version, s.starts_at, s.ends_at, s.precision
+                FROM discovery_occurrences s JOIN discovery_observations o ON o.id=s.observation_id
+                WHERE o.item_id=%s ORDER BY s.starts_at
+            """, (item,)).fetchall()
+
+        original = sessions()
+        self.assertEqual(len(original), 1)
+        self.store.upsert(page, NOW)
+        self.assertEqual(sessions(), original)
+        second = Occurrence((NOW + timedelta(days=3)).isoformat(),
+                            (NOW + timedelta(days=3, hours=2)).isoformat())
+        page.occurrences.append(second)
+        self.store.upsert(page, NOW)
+        self.assertEqual(sessions()[:1], original)
+        self.assertEqual(len(sessions()), 2)
+        page.occurrences.pop()
+        self.store.upsert(page, NOW)
+        self.assertEqual(sessions(), original)
+
     def test_whole_schedule_requires_symmetric_coverage(self):
         from trending.model import Occurrence
         c=candidate();second=Occurrence((NOW+timedelta(days=2)).isoformat(),(NOW+timedelta(days=2,hours=2)).isoformat())
