@@ -22,6 +22,7 @@ concurrency:
 
 jobs:
   collect:
+    if: github.event_name == 'workflow_dispatch' || vars.DISCOVER_SHEETS_ENABLED != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

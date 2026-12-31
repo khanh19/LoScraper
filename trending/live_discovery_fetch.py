@@ -7,7 +7,7 @@ import hashlib
 import json
 from collections.abc import Iterable
 from copy import copy
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
 from typing import Protocol
@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 from bs4 import BeautifulSoup
 
 from trending.http import FetchError, PublicClient, fetch_failure_reason
-from trending.live_discovery_extract import TEXT_LIMIT, SourceEvidence
+from trending.live_discovery_extract import TEXT_LIMIT, SourceEvidence, read_source
 from trending.live_discovery_review import public_https
 from trending.live_discovery_sample import CITY_NAMES
 from trending.model import canonical
@@ -133,6 +133,28 @@ def fetch_source(
     return SourceEvidence(link.url, link.city, as_of.isoformat(), text), publisher_date
 
 
+def previous_captures(
+    destination: Path,
+) -> tuple[set[tuple[str, str]], dict[str, tuple[SourceEvidence, str | None] | str]]:
+    """Reuse this run's recorded originals and holds in a second collection phase."""
+    seen: set[tuple[str, str]] = set()
+    captures: dict[str, tuple[SourceEvidence, str | None] | str] = {}
+    for line in (
+        (destination / "manifest.jsonl").read_text(encoding="utf-8").splitlines()
+    ):
+        row = json.loads(line)
+        url_key = canonical(row["url"])
+        seen.add((row["city"], url_key))
+        if row["status"] == "held":
+            captures[url_key] = row["reason"]
+        else:
+            captures[url_key] = (
+                read_source(destination / row["filename"]),
+                row.get("publisher_date"),
+            )
+    return seen, captures
+
+
 def collect_sources(
     links: list[SourceLink],
     *,
@@ -140,23 +162,37 @@ def collect_sources(
     client: SourceClient,
     allowed_hosts: set[str],
     as_of: date,
+    extend: bool = False,
 ) -> None:
-    """Write extraction inputs and a manifest with the outcome of each attempt."""
-    destination.mkdir(mode=0o700)
-    with (destination / "manifest.jsonl").open("x", encoding="utf-8") as manifest:
-        for number, link in enumerate(links, start=1):
+    """Write one receipt per source, reusing earlier checks in an extended run."""
+    if not extend:
+        destination.mkdir(mode=0o700)
+    seen, captures = previous_captures(destination) if extend else (set(), {})
+    with (destination / "manifest.jsonl").open(
+        "a" if extend else "x", encoding="utf-8"
+    ) as manifest:
+        for link in links:
+            url_key = canonical(link.url)
+            city_source = (link.city, url_key)
+            if city_source in seen:
+                continue
+            seen.add(city_source)
             result: dict[str, object] = {
                 **asdict(link),
                 "fetched_on": as_of.isoformat(),
             }
-            try:
-                source, publisher_date = fetch_source(
+            captured = captures.get(url_key)
+            if captured is None:
+                captured = capture_source(
                     link, client=client, allowed_hosts=allowed_hosts, as_of=as_of
                 )
-            except FetchError as error:
-                result.update(status="held", reason=fetch_failure_reason(error))
+                captures[url_key] = captured
+            if isinstance(captured, str):
+                result.update(status="held", reason=captured)
             else:
-                filename = f"source-{number:02d}.json"
+                source, publisher_date = captured
+                source = replace(source, city=link.city, url=link.url)
+                filename = f"source-{len(seen):02d}.json"
                 data = (
                     json.dumps(asdict(source), ensure_ascii=False, indent=2).encode(
                         "utf-8"
@@ -174,6 +210,16 @@ def collect_sources(
             manifest.flush()
 
 
+def capture_source(
+    link: SourceLink, *, client: SourceClient, allowed_hosts: set[str], as_of: date,
+) -> tuple[SourceEvidence, str | None] | str:
+    """Keep a single outcome for each public page during this collection run."""
+    try:
+        return fetch_source(link, client=client, allowed_hosts=allowed_hosts, as_of=as_of)
+    except FetchError as error:
+        return fetch_failure_reason(error)
+
+
 def main() -> None:
     """Fetch only on explicit execution and within the reviewed publisher scope."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -182,6 +228,7 @@ def main() -> None:
     parser.add_argument("--allow-host", action="append", default=[])
     parser.add_argument("--limit", type=int, default=FETCH_LIMIT)
     parser.add_argument("--execute", action="store_true")
+    parser.add_argument("--extend", action="store_true", help="Keep checks from the first phase of this run.")
     args = parser.parse_args()
     if not 1 <= args.limit <= FETCH_LIMIT:
         parser.error(f"--limit must be between 1 and {FETCH_LIMIT}")
@@ -209,6 +256,7 @@ def main() -> None:
                 client=client,
                 allowed_hosts=set(args.allow_host),
                 as_of=datetime.now(VIETNAM).date(),
+                extend=args.extend,
             )
         finally:
             client.close()

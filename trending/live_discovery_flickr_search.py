@@ -16,7 +16,9 @@ SEARCH_URL = "https://www.flickr.com/search/"
 RESULT_LIMIT = 25
 QUERY_LIMIT = 160
 RESPONSE_LIMIT = 2_000_000
-INCLUDED_LICENSES = (4, 5, 9)  # Attribution, Attribution-ShareAlike, CC0
+# Flickr assigns separate IDs to the 2.0 and 4.0 licenses.
+# https://www.flickr.com/services/api/flickr.photos.licenses.getInfo.html
+INCLUDED_LICENSES = (4, 5, 9, 11, 12)  # CC BY, CC BY-SA, and CC0
 MODEL_START = re.compile(r"\bmodelExport:\s*(?=\{)")
 OWNER_ID = re.compile(r"[0-9]+@N[0-9]{2}")
 PHOTO_ID = re.compile(r"[0-9]+")

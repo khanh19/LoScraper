@@ -10,9 +10,11 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from itertools import zip_longest
 from pathlib import Path
+from unicodedata import normalize
 from zoneinfo import ZoneInfo
 
-from trending.live_discovery_news import collect_news
+from trending.live_discovery_instagram import MAX_TAGS, collect_hashtags
+from trending.live_discovery_news import branch_news_targets, collect_news
 from trending.live_discovery_review import PLAN_COUNT, read_editions, review_batch
 from trending.live_discovery_sample import (
     CATALOG,
@@ -23,9 +25,11 @@ from trending.live_discovery_sample import (
     record,
     run_sample,
 )
+from trending.live_discovery_sheets_review import read_decisions
 from trending.providers import ProviderDisabled
 
 CATEGORIES = ("restaurant", "cafe", "bar")
+SOCIAL_CITY_NAMES = {**CITY_NAMES, "hcmc": "Sài Gòn"}
 WEEKLY_LANES = len(CATEGORIES) + 2
 WEEKLY_SEARCH_LIMIT = len(CITY_NAMES) * WEEKLY_LANES
 PLAN_PRIORITY_INTERVAL = 5
@@ -169,6 +173,18 @@ def plan_searches(cities: list[str]) -> list[list[Search]]:
     return [social_searches, web_searches]
 
 
+def social_keywords(*, city: str, terms: str) -> str:
+    """Build a short local query suitable for native social search."""
+    return f"{terms} {SOCIAL_CITY_NAMES[city]}"
+
+
+def local_hashtag(*, city: str, prefix: str) -> str:
+    """Build a compact ASCII city tag for social search engines."""
+    label = SOCIAL_CITY_NAMES[city].lower().replace("đ", "d")
+    city_tag = "".join(char for char in normalize("NFD", label) if char.isascii() and char.isalpha())
+    return f"#{prefix}{city_tag}"
+
+
 def targeted_searches(*, city: str, theme: str) -> list[Search]:
     """Find fresh sources for one known city and catalog theme."""
     if city not in CITY_NAMES:
@@ -184,11 +200,16 @@ def targeted_searches(*, city: str, theme: str) -> list[Search]:
     for item in catalog["themes"]:
         if item["id"] == theme and city in item["cities"]:
             label = item["vi"].removeprefix("Top 10 ")
-            query = f"{CITY_NAMES[city]} {label} địa chỉ"
+            terms = item.get("search_terms")
+            web = f"{CITY_NAMES[city]} {terms}" if terms else f"{CITY_NAMES[city]} {label} địa chỉ"
+            social = item.get("social_terms")
+            keywords = social_keywords(city=city, terms=social) if social else web
+            tag_prefix = item.get("social_tag_prefix")
+            instagram = f"{keywords} {local_hashtag(city=city, prefix=tag_prefix)}" if tag_prefix else keywords
             return [
-                Search(city, theme, query),
-                Search(city, theme, f"{query} site:tiktok.com"),
-                Search(city, theme, f"{query} site:instagram.com"),
+                Search(city, theme, web),
+                Search(city, theme, f"{keywords} site:tiktok.com"),
+                Search(city, theme, f"{instagram} site:instagram.com"),
             ]
     raise ValueError("Select a catalog theme offered in the chosen city.")
 
@@ -207,6 +228,30 @@ def prioritize_searches(
     return list(unique.values())[:WEEKLY_SEARCH_LIMIT]
 
 
+def instagram_targets(
+    searches: list[Search], *, explicit: bool, as_of: date,
+) -> dict[str, list[Search]]:
+    """Use scoped catalog tags, including the eligible default lanes in weekly runs."""
+    options = json.loads(CATALOG.read_text(encoding="utf-8"))["themes"]
+    configured = {item["id"]: item for item in options if item.get("social_tag_prefix")}
+    scopes = [(search.city, search.theme) for search in searches if search.theme in configured]
+    if not explicit:
+        for theme, item in configured.items():
+            scopes.extend((city, theme) for city in item["cities"])
+    targets: dict[str, list[Search]] = {}
+    if not explicit and scopes:
+        rotation = (as_of - ROTATION_START).days // 7 % len(scopes)
+        scopes = scopes[rotation:] + scopes[:rotation]
+    for city, theme in dict.fromkeys(scopes):
+        item = configured[theme]
+        prefix = item.get("weekly_hashtag_prefix", item["social_tag_prefix"])
+        tag = local_hashtag(city=city, prefix=prefix).removeprefix("#")
+        if tag not in targets and len(targets) == MAX_TAGS:
+            continue
+        targets.setdefault(tag, []).append(Search(city, theme, f"#{tag}"))
+    return targets
+
+
 def collect(
     path: Path,
     *,
@@ -218,6 +263,9 @@ def collect(
     coverage: ReviewedCoverage | None = None,
     news_fallback: bool = False,
     priorities: tuple[tuple[str, str], ...] = (),
+    branch_decisions: Path | None = None,
+    priority_only: bool = False,
+    instagram_hashtags: bool = False,
 ) -> None:
     """Write a new receipt. Only explicitly enabled runs spend included quota."""
     searches = (
@@ -232,23 +280,39 @@ def collect(
     if priorities:
         if city or theme:
             raise ValueError("Weekly priorities cannot be combined with a single targeted search.")
-        searches = prioritize_searches(searches, priorities)
+        searches = prioritize_searches([] if priority_only else searches, priorities)
+    if priority_only and not priorities:
+        raise ValueError("Priority-only collection requires at least one city and theme.")
+    branch_targets: list[Search] = []
+    reviewed_branches = []
+    if branch_decisions is not None:
+        if not execute or not (instagram_hashtags or (news_fallback and (city or priorities))):
+            raise ValueError("Branch decisions require live Instagram or a scoped free news search.")
+        reviewed_branches = read_decisions(branch_decisions.read_bytes(), as_of=as_of)
+        if news_fallback and (city or priorities):
+            selected = frozenset([(city, theme)] if city else priorities)
+            branch_targets = branch_news_targets(reviewed_branches, selected=selected)
     key = os.environ.get("SERPAPI_API_KEY") if execute else None
-    if execute and not key and not news_fallback:
+    if execute and not key and not news_fallback and not instagram_hashtags:
         raise ValueError("SERPAPI_API_KEY is required for live collection.")
     with path.open("x+", encoding="utf-8") as output:
         if key:
             try:
                 run_sample(output, searches=searches, key=key, reserve=reserve)
             except ProviderDisabled:
-                if not news_fallback:
+                if not news_fallback and not instagram_hashtags:
                     raise
         else:
             for search in searches:
                 status: ReceiptStatus = "deferred_provider" if execute else "planned"
                 record(output, status=status, search=search)
         if execute and news_fallback:
-            collect_news(output, as_of=as_of)
+            collect_news(output, as_of=as_of, branch_targets=tuple(branch_targets))
+        if execute and instagram_hashtags:
+            selected_scopes = frozenset(priorities or ([(city, theme)] if city else []))
+            scoped = [item for item in searches if not selected_scopes or (item.city, item.theme) in selected_scopes]
+            targets = instagram_targets(scoped, explicit=bool(selected_scopes), as_of=as_of)
+            collect_hashtags(output, targets, as_of=as_of, decisions=reviewed_branches)
 
 
 def main() -> None:
@@ -261,14 +325,17 @@ def main() -> None:
     parser.add_argument("--reserve", type=int, default=DEFAULT_SEARCH_RESERVE)
     parser.add_argument("--execute", action="store_true")
     parser.add_argument("--news-fallback", action="store_true")
+    parser.add_argument("--instagram-hashtags", action="store_true")
     parser.add_argument("--city", default="", choices=tuple(CITY_NAMES))
     parser.add_argument(
         "--theme", default="", help="Catalog theme ID for a targeted run."
     )
+    parser.add_argument("--branch-decisions", type=Path, help="Reviewed branch evidence for Instagram or exact-branch news search.")
     parser.add_argument("--coverage-batch", type=Path)
     parser.add_argument("--coverage-sha256")
     parser.add_argument("--coverage-photo-dir", type=Path)
     parser.add_argument("--priority", action="append", default=[], metavar="CITY:THEME")
+    parser.add_argument("--priority-only", action="store_true")
     args = parser.parse_args()
     if args.reserve < 0:
         parser.error("--reserve must be zero or greater")
@@ -302,6 +369,9 @@ def main() -> None:
             coverage=coverage,
             news_fallback=args.news_fallback,
             priorities=tuple(priorities),
+            branch_decisions=args.branch_decisions,
+            priority_only=args.priority_only,
+            instagram_hashtags=args.instagram_hashtags,
         )
     except (OSError, ProviderDisabled, TypeError, ValueError) as error:
         parser.exit(

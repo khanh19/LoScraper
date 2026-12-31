@@ -18,6 +18,10 @@ LIVE_DISCOVERY_TOTAL_CAP = 200_000_000
 LIVE_DISCOVERY_OPENAI_CAP = 100_000_000
 LEGACY_WEB_SEARCH_LIMIT = 30
 LIVE_DISCOVERY_WEB_SEARCH_LIMIT = 36
+INSTAGRAM_WEEKLY_OPERATION = 'instagram_hashtag_weekly'
+INSTAGRAM_WEEKLY_RESERVE = 1_000_000
+INSTAGRAM_WEEKLY_RUN_CAP = 20
+INSTAGRAM_WEEKLY_MAX_UNITS = 12
 YOUTUBE_SEARCH_LIMIT = 12
 ACCOUNTING_LOCK = "SELECT pg_advisory_xact_lock(hashtextextended('lo-engine-accounting',0))"
 CAPS = {'openai': 30_000_000, 'apify': 3_000_000, 'youtube': 0, 'brightdata': 0}
@@ -46,6 +50,12 @@ class EngineStore:
                 *, remaining_micros: int | None = None):
         if provider not in CAPS or type(micros) is not int or micros < 0 or type(units) is not int or units < 1:
             raise ValueError('invalid_reservation')
+        instagram = provider == 'apify' and operation == INSTAGRAM_WEEKLY_OPERATION
+        if instagram and (
+            self.campaign != LIVE_DISCOVERY_CAMPAIGN
+            or micros != INSTAGRAM_WEEKLY_RESERVE or units > INSTAGRAM_WEEKLY_MAX_UNITS
+        ):
+            raise ValueError('invalid_weekly_instagram_reservation')
         key = self.key(provider, operation, inputs)
         with self.db.transaction():
             self.db.execute(ACCOUNTING_LOCK)
@@ -60,11 +70,12 @@ class EngineStore:
                 raise ProviderDisabled('operation_budget_exhausted')
             totals = self.db.execute('''SELECT
                 coalesce(sum(greatest(reserved_usd_micros,coalesce(actual_usd_micros,0))) FILTER(WHERE campaign=%s),0) campaign_usd,
-                coalesce(sum(units) FILTER(WHERE campaign=%s),0) campaign_units,
+                coalesce(sum(units) FILTER(WHERE campaign=%s AND operation <> 'instagram_hashtag_weekly'),0) campaign_units,
                 coalesce(sum(greatest(reserved_usd_micros,coalesce(actual_usd_micros,0))),0) lifetime
                 FROM discovery_engine_requests WHERE provider=%s''', (self.campaign,self.campaign,provider)).fetchone()
             provider_cap = self.provider_cap(provider)
-            if totals['campaign_usd'] + micros > provider_cap or totals['campaign_units'] + units > UNIT_CAPS[provider]:
+            units_exhausted = not instagram and totals['campaign_units'] + units > UNIT_CAPS[provider]
+            if totals['campaign_usd'] + micros > provider_cap or units_exhausted:
                 raise ProviderDisabled('campaign_budget_exhausted')
             if self.campaign == LIVE_DISCOVERY_CAMPAIGN and self.rollout_reserved() + micros > LIVE_DISCOVERY_TOTAL_CAP:
                 raise ProviderDisabled('campaign_budget_exhausted')
@@ -95,6 +106,8 @@ class EngineStore:
             if self.campaign == LIVE_DISCOVERY_CAMPAIGN:
                 return LIVE_DISCOVERY_WEB_SEARCH_LIMIT
             return LEGACY_WEB_SEARCH_LIMIT
+        if (provider, operation) == ("apify", INSTAGRAM_WEEKLY_OPERATION):
+            return INSTAGRAM_WEEKLY_RUN_CAP
         if (provider, operation) == ("youtube", "search"):
             return YOUTUBE_SEARCH_LIMIT
         return None

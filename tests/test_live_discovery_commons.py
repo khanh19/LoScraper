@@ -4,11 +4,14 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import MagicMock, patch
 
 from bs4 import BeautifulSoup
 
+from trending.http import FetchError
 from trending.live_discovery_commons import (
     cache_photo,
+    fetch_photo,
     license_url,
     read_file,
     reviewed_thumbnail,
@@ -30,6 +33,38 @@ def file_page(license_link: str) -> BeautifulSoup:
 
 class LiveDiscoveryCommonsTests(TestCase):
     """Keep source license and exact file URL attached to visual review."""
+
+    def test_retries_a_flickr_image_with_uncompressed_bytes(self) -> None:
+        url = "https://live.staticflickr.com/65535/1234567890_reviewed_b.jpg"
+        initial, uncompressed = MagicMock(), MagicMock()
+        initial.__enter__.return_value.status_code = 403
+        response = uncompressed.__enter__.return_value
+        response.status_code = 200
+        response.iter_content.return_value = [b"reviewed photo"]
+        with patch("trending.live_discovery_commons.requests.get") as get:
+            get.side_effect = [initial, uncompressed]
+            self.assertEqual(fetch_photo(url), b"reviewed photo")
+
+        first, second = get.call_args_list
+        self.assertEqual(first.args, second.args)
+        self.assertNotIn("Accept-Encoding", first.kwargs["headers"])
+        self.assertEqual(second.kwargs["headers"]["Accept-Encoding"], "identity")
+        self.assertFalse(second.kwargs["allow_redirects"])
+
+    def test_keeps_first_response_for_other_hosts_and_statuses(self) -> None:
+        cases = (
+            (SOURCE, 403),
+            ("https://live.staticflickr.com/65535/1234567890_reviewed_b.jpg", 429),
+        )
+        for url, status in cases:
+            with (
+                self.subTest(url=url, status=status),
+                patch("trending.live_discovery_commons.requests.get") as get,
+            ):
+                get.return_value.__enter__.return_value.status_code = status
+                with self.assertRaisesRegex(FetchError, f"photo_http_{status}"):
+                    fetch_photo(url)
+                get.assert_called_once()
 
     def test_reads_open_commercial_license_credit_and_original_path(self) -> None:
         file = read_file(

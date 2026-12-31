@@ -10,6 +10,7 @@ from pathlib import Path
 
 from PIL import Image
 
+from trending.live_discovery_photo_audit import verify_live_photo_receipt
 from trending.live_discovery_photo_holds import (
     check_photo_holds,
     read_photo_holds,
@@ -25,6 +26,7 @@ from trending.live_discovery_weekly import (
     ApprovedBatch,
     ThemeInput,
     assemble_packet,
+    candidate_live_review,
     retention_review,
 )
 
@@ -336,6 +338,86 @@ class LiveDiscoveryWeeklyTests(unittest.TestCase):
                         approved, ranked=missing, as_of=day, holds={}, photo_directory=cache, now=receipt_time,
                     )
                     self.assertEqual([row["status"] for row in disposition], [status])
+
+    def test_prior_photo_failure_requires_a_recheck_only_for_the_affected_list(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory)
+            first = make_ranked_theme_files(cache)
+            second = json.loads(first)
+            replacement = make_photo(10)
+            replacement_digest = hashlib.sha256(replacement).hexdigest()
+            (cache / replacement_digest).write_bytes(replacement)
+            second[-1]["venue"].update(
+                place_id="venue-10", photo_url="https://example.org/10.png", photo_sha256=replacement_digest,
+            )
+            prior = assemble_packet(
+                inputs=[
+                    ThemeInput("hanoi", "restaurants-1", first),
+                    ThemeInput("hanoi", "restaurants-2", json.dumps(second).encode()),
+                ],
+                plans=None, as_of=REVIEW_DATE, photo_directory=cache,
+            )
+            assert prior.candidate is not None
+            digest = hashlib.sha256(prior.candidate).hexdigest()
+            now = datetime.combine(REVIEW_DATE, datetime.min.time(), tzinfo=UTC)
+            editions = read_editions(prior.candidate)
+            assets = {venue.place_id: venue for item in editions for venue in item.venues}
+            photos = [
+                {"place_id": venue.place_id, "url": venue.photo_url, "sha256": venue.photo_sha256,
+                 "status": "held" if venue.place_id == "venue-10" else "verified",
+                 "reason": "photo_http_403" if venue.place_id == "venue-10" else None}
+                for venue in assets.values()
+            ]
+            raw = {"batch_sha256": digest, "checked_at": now.isoformat(), "checked": 11, "verified": 10, "photos": photos}
+            receipt = json.dumps(raw).encode()
+            empty = assemble_packet(inputs=[], plans=None, as_of=REVIEW_DATE, photo_directory=cache)
+            incomplete = json.dumps({**raw, "photos": photos[:-1]}).encode()
+            for payload, first_status in (
+                (receipt, "eligible_to_retain_for_review"), (incomplete, "live_recheck_required"),
+            ):
+                dispositions = retention_review(
+                    ApprovedBatch(prior.candidate, digest, payload),
+                    ranked=empty, as_of=REVIEW_DATE, holds={}, photo_directory=cache, now=now,
+                )
+                self.assertEqual(
+                    [(row["theme"], row["status"]) for row in dispositions],
+                    [("restaurants-1", first_status), ("restaurants-2", "live_recheck_required")],
+                )
+            with self.assertRaisesRegex(ValueError, "unverified image"):
+                verify_live_photo_receipt(receipt, editions=editions, expected_digest=digest, now=now)
+
+    def test_failed_candidate_photo_preserves_the_previous_list_for_review(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory)
+            ranked = assemble_packet(
+                inputs=[ThemeInput("hanoi", "restaurants-1", make_ranked_theme_files(cache))],
+                plans=None, as_of=REVIEW_DATE, photo_directory=cache,
+            )
+            assert ranked.candidate is not None
+            digest = hashlib.sha256(ranked.candidate).hexdigest()
+            now = datetime.combine(REVIEW_DATE, datetime.min.time(), tzinfo=UTC)
+            edition, = read_editions(ranked.candidate)
+            rows = [
+                {"place_id": venue.place_id, "sha256": venue.photo_sha256, "url": venue.photo_url, "status": "verified"}
+                for venue in edition.venues
+            ]
+            receipt = {"batch_sha256": digest, "checked_at": now.isoformat(), "checked": 10, "verified": 10, "photos": rows}
+            approved = ApprovedBatch(ranked.candidate, digest, json.dumps(receipt).encode())
+            rows[0].update(status="held", reason="photo_http_403")
+            held = json.dumps({**receipt, "verified": 9}).encode()
+
+            [live_result] = candidate_live_review(ranked.candidate, held, now=now)
+            self.assertEqual(live_result["photo_rechecks"], [rows[0]["place_id"]])
+            self.assertEqual(live_result["status"], "live_recheck_required")
+            [retention] = retention_review(
+                approved, ranked=ranked, as_of=REVIEW_DATE, holds={}, photo_directory=cache,
+                now=now, candidate_live_receipt=held,
+            )
+            self.assertEqual(retention["status"], "eligible_to_retain_for_review")
+            self.assertEqual(retention_review(
+                approved, ranked=ranked, as_of=REVIEW_DATE, holds={}, photo_directory=cache,
+                now=now, candidate_live_receipt=approved.live_photo_receipt,
+            ), [])
 
 
 def make_ranked_theme_files(cache: Path) -> bytes:

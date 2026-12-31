@@ -88,6 +88,23 @@ class LiveDiscoveryFetchTests(TestCase):
         )
         self.assertEqual(client.get.call_count, 3)
 
+    def test_refresh_fetches_workbook_leads_before_reusing_them_in_gap_search(self) -> None:
+        article = "Current venue address, independent source, local restaurant opening and menu information. " * 3
+        client = Mock()
+        client.get.return_value = BeautifulSoup(f"<article>{article}</article>", "html.parser")
+        seed = SourceLink("hanoi", "https://example.org/seed")
+        fresh = SourceLink("hanoi", "https://example.org/fresh")
+        with TemporaryDirectory() as directory:
+            destination = Path(directory) / "sources"
+            collect_sources([seed], destination=destination, client=client,
+                            allowed_hosts={"example.org"}, as_of=date(2026, 12, 26))
+            collect_sources([seed, fresh], destination=destination, client=client,
+                            allowed_hosts={"example.org"}, as_of=date(2026, 12, 26), extend=True)
+            rows = [json.loads(line) for line in (destination / "manifest.jsonl").read_text().splitlines()]
+        self.assertEqual([row["url"] for row in rows], [seed.url, fresh.url])
+        self.assertEqual([row["filename"] for row in rows], ["source-01.json", "source-02.json"])
+        self.assertEqual(client.get.call_count, 2)
+
     def test_publisher_story_body_takes_precedence_over_related_cards(self) -> None:
         text = (
             "The museum is on 31 Trần Phú and the exhibit explains the history of the site. "
@@ -102,3 +119,42 @@ class LiveDiscoveryFetchTests(TestCase):
                     "html.parser",
                 )
                 self.assertEqual(read_page(page), (text, "2026-11-28"))
+
+    def test_one_fetch_keeps_separate_city_evidence(self) -> None:
+        url = "https://example.org/two-cities/"
+        variant = "https://example.org/two-cities?utm_source=workbook"
+        article = (
+            "Independent venue reporting covering two distinct locations and operating hours. "
+            * 3
+        )
+        client = Mock()
+        client.get.return_value = BeautifulSoup(
+            f"<article>{article}</article>", "html.parser"
+        )
+        with TemporaryDirectory() as directory:
+            destination = Path(directory) / "sources"
+            collect_sources(
+                [SourceLink("hanoi", url), SourceLink("hanoi", variant)],
+                destination=destination,
+                client=client,
+                allowed_hosts={"example.org"},
+                as_of=date(2026, 12, 26),
+            )
+            collect_sources(
+                [SourceLink("hcmc", variant)],
+                destination=destination,
+                client=client,
+                allowed_hosts={"example.org"},
+                as_of=date(2026, 12, 26),
+                extend=True,
+            )
+            rows = [
+                json.loads(line)
+                for line in (destination / "manifest.jsonl").read_text().splitlines()
+            ]
+            sources = [read_source(destination / row["filename"]) for row in rows]
+            self.assertEqual(
+                [(source.city, source.url) for source in sources],
+                [("hanoi", url), ("hcmc", variant)],
+            )
+        client.get.assert_called_once_with(url, {"example.org"})

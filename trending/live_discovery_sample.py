@@ -106,7 +106,8 @@ def record(
     status: ReceiptStatus,
     search: Search,
     leads: tuple[Lead, ...] = (),
-    provider: Literal["serpapi", "bing_news_rss"] = "serpapi",
+    provider: Literal["serpapi", "bing_news_rss", "apify_instagram_hashtag"] = "serpapi",
+    branch_checks: list[dict[str, str]] | None = None,
 ) -> None:
     """Leave an inspectable receipt even if a request exits without a result."""
     output.write(
@@ -116,6 +117,7 @@ def record(
                 "provider": provider,
                 **asdict(search),
                 "leads": [asdict(lead) for lead in leads],
+                **({"branch_checks": branch_checks} if branch_checks is not None else {}),
             },
             ensure_ascii=False,
         )

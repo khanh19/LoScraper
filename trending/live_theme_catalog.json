@@ -357,7 +357,11 @@
         "danang"
       ],
       "en": "Top 10 Late-Night Study Cafés",
-      "vi": "Top 10 quán học bài mở khuya"
+      "vi": "Top 10 quán học bài mở khuya",
+      "search_terms": "cà phê học bài mở khuya",
+      "social_terms": "cà phê học bài 24h",
+      "social_tag_prefix": "cafe",
+      "weekly_hashtag_prefix": "cafehocbai"
     },
     {
       "id": "cafes-3",
@@ -511,7 +515,11 @@
         "danang"
       ],
       "en": "Top 10 Cocktails with a Vietnamese Twist",
-      "vi": "Top 10 cocktail vị Việt"
+      "vi": "Top 10 cocktail vị Việt",
+      "search_terms": "quán bar cocktail vị Việt",
+      "social_terms": "cocktail bar",
+      "social_tag_prefix": "cocktail",
+      "weekly_hashtag_prefix": "cocktailbar"
     },
     {
       "id": "bars-7",
