@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import Mock,patch
 
 from trending.__main__ import load_env_files
-from trending.engine_providers import OpenAI,YouTube,ApifyTikTok,lead_platform,EXTRACTOR
+from trending.engine_providers import OpenAI,YouTube,ApifyTikTok,apify_cost_micros,lead_platform,EXTRACTOR
 from trending.engine_store import digest
 from trending.multimodal import normalize_record,validate_extraction,judge_reasons,process,similar_candidates,CHECKS,candidate_from_evidence
 from trending.media import permitted,transcribe
@@ -40,9 +40,12 @@ class FakeLedger:
     def reserve(self,p,o,i,micros,**kwargs):
         k=self.key(p,o,i)
         if k in self.rows:return self.rows[k],False
-        self.rows[k]={'id':k,'status':'reserved','reserved_usd_micros':micros,'result':None}
+        self.rows[k]={'id':k,'status':'reserved','reserved_usd_micros':micros,'result':None,'created_at':NOW}
         return self.rows[k],True
-    def update(self,k,status,**kwargs):self.rows[k].update(status=status,**kwargs)
+    def update(self,k,status,**kwargs):
+        if "provider_id" in kwargs:
+            kwargs["provider_job_id"] = kwargs.pop("provider_id")
+        self.rows[k].update(status=status,**kwargs)
     def evidence(self,*args):return 'evidence'
 
 
@@ -141,6 +144,81 @@ class ProviderTests(unittest.TestCase):
         with patch.dict(os.environ,{'APIFY_API_KEY':'test'}):
             with self.assertRaises(ProviderDisabled):ApifyTikTok(FakeLedger(),request).discover('q','hanoi',NOW)
         self.assertTrue(all(c.args[0]=='GET' for c in request.call_args_list))
+
+    def test_apify_targeted_search_limits_reservation_actor_and_readback(self) -> None:
+        account = {"data": {"id": "test", "plan": {
+            "id": "FREE", "isEnabled": True, "monthlyBasePriceUsd": 0, "monthlyUsageCreditsUsd": 5,
+        }}}
+        limits = {"data": {
+            "limits": {"maxMonthlyUsageUsd": 5}, "current": {"monthlyUsageUsd": 0},
+            "monthlyUsageCycle": {
+                "startAt": (NOW - timedelta(days=1)).isoformat(),
+                "endAt": (NOW + timedelta(days=1)).isoformat(),
+            },
+        }}
+        request = Mock(side_effect=[
+            account, limits, {"data": {"id": "known"}},
+            {"data": {"status": "SUCCEEDED", "usageTotalUsd": 0.01, "defaultDatasetId": "known"}},
+            [{"webVideoUrl": f"https://www.tiktok.com/@example/video/{1000000000000000000 + index}"}
+             for index in range(7)],
+        ])
+        ledger = FakeLedger()
+        with patch.dict(os.environ, {"APIFY_API_KEY": "test"}), patch.object(
+            ledger, "reserve", wraps=ledger.reserve,
+        ) as reserve:
+            api = ApifyTikTok(ledger, request)
+            first = api.discover("exact branch", "danang", NOW, targeted_results=6)
+            cached = api.discover("exact branch", "danang", NOW + timedelta(minutes=5), targeted_results=6)
+        self.assertEqual(first, cached)
+        self.assertEqual(len(first), 6)
+        self.assertEqual(request.call_count, 5)
+        self.assertEqual(reserve.call_args.args[3], 1_000_000)
+        self.assertEqual(reserve.call_args.kwargs["units"], 6)
+        self.assertEqual(reserve.call_args.kwargs["remaining_micros"], 5_000_000)
+        submit = request.call_args_list[2].kwargs
+        self.assertEqual(submit["json"]["resultsPerPage"], 6)
+        self.assertEqual(submit["params"]["maxItems"], 6)
+        self.assertEqual(submit["params"]["maxTotalChargeUsd"], 0.90)
+        self.assertFalse(submit["json"]["shouldDownloadVideos"])
+        self.assertEqual(request.call_args_list[4].kwargs["params"]["limit"], 6)
+
+    def test_apify_rejects_invalid_targeted_limits_without_contacting_provider(self) -> None:
+        request = Mock()
+        api = ApifyTikTok(FakeLedger(), request)
+        for limit in (0, -1, 10, True):
+            with self.subTest(limit=limit):
+                with self.assertRaisesRegex(ValueError, "invalid_targeted_tiktok_result_limit"):
+                    api.discover("q", "hanoi", NOW, targeted_results=limit)
+        request.assert_not_called()
+
+    def test_apify_records_terminal_charges_before_reading_results(self) -> None:
+        """Paid usage survives failed or unreadable datasets and cannot bypass the cap."""
+        for status, amount, expected_micros, error in (
+            ("FAILED", 0.0150001, 15_001, "apify_job_failed"),
+            ("SUCCEEDED", 1.01, 1_010_000, "cost_exceeded_reservation"),
+            ("SUCCEEDED", 0.125, 125_000, "invalid_apify_dataset"),
+        ):
+            with self.subTest(status=status, amount=amount):
+                ledger = FakeLedger()
+                inputs = {
+                    "searchQueries": ["q"], "resultsPerPage": 10, "searchSection": "/video",
+                    "shouldDownloadVideos": False, "shouldDownloadCovers": False,
+                    "shouldDownloadSlideshowImages": False,
+                }
+                row, _ = ledger.reserve("apify", "tiktok_search", inputs, 1_000_000)
+                ledger.update(row["id"], "submitted", provider_job_id="known")
+                request = Mock(return_value={"data": {"status": status, "usageTotalUsd": amount}})
+                with patch.dict(os.environ, {"APIFY_API_KEY": "test"}):
+                    with self.assertRaisesRegex(ProviderDisabled, error):
+                        ApifyTikTok(ledger, request).discover("q", "hanoi", NOW)
+                self.assertEqual(ledger.get(row["id"])["actual"], expected_micros)
+                self.assertEqual(request.call_count, 1)
+
+    def test_unavailable_apify_charge_does_not_release_reservation(self) -> None:
+        """Missing or malformed billing values must never be treated as paid zero."""
+        for amount in (None, True, "-7", float("inf"), float("nan"), -1):
+            with self.subTest(amount=amount):
+                self.assertIsNone(apify_cost_micros(amount))
 
     def test_manual_import_requires_human_receipt(self):
         from trending.publish_reviewed import import_reviewed

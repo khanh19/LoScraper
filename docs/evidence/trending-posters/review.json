@@ -1,0 +1,80 @@
+[
+  {
+    "event_id": "46051de1-a270-4626-bf26-94c371187307",
+    "city": "hanoi",
+    "title": "Cùng đọc nhé #16: Nhiếp ảnh, những mối liên hệ",
+    "venue": "Sóng Sánh Café",
+    "source_slug": "hanoigrapevine",
+    "source_url": "https://hanoigrapevine.com/vi/2026/10/cung-doc-nhe-16-nhiep-anh-nhung-moi-lien-he",
+    "poster_url": "https://hanoigrapevine.com/wp-content/uploads/2026/10/Read-with-us-16-Photography-as-Relation-1.jpg",
+    "publisher_permission_id": "publisher-hanoigrapevine-2026-12-22",
+    "poster_matches_event": true,
+    "delivery": "intermittent_https",
+    "disposition": "held_for_delivery_or_rehosting_permission"
+  },
+  {
+    "event_id": "62a6754f-8696-48d3-9740-2d2e0c3bf104",
+    "city": "hanoi",
+    "title": "Triển lãm “TOẢ VI – Từ thử nghiệm đến hiện thực”",
+    "venue": "B1 – R3, Vincom Mega Mall Royal City",
+    "source_slug": "hanoigrapevine",
+    "source_url": "https://hanoigrapevine.com/vi/2026/11/trien-lam-toa-vi-tu-thu-nghiem-den-hien-thuc",
+    "poster_url": "https://hanoigrapevine.com/wp-content/uploads/2026/11/the-foliage-vi.jpg",
+    "publisher_permission_id": "publisher-hanoigrapevine-2026-12-22",
+    "poster_matches_event": true,
+    "delivery": "https_failed",
+    "disposition": "held_for_delivery_or_rehosting_permission"
+  },
+  {
+    "event_id": "63c0a4f1-22a1-44d3-9542-dca8c5c65325",
+    "city": "hanoi",
+    "title": "Nếu một đêm trăng, tôi đi theo",
+    "venue": "E0209 & E0210 D’. El Dorado II",
+    "source_slug": "hanoigrapevine",
+    "source_url": "https://hanoigrapevine.com/vi/2026/11/neu-mot-dem-trang-toi-di-theo",
+    "poster_url": "https://hanoigrapevine.com/wp-content/uploads/2026/11/if-a-moons-night-i-follow.jpg",
+    "publisher_permission_id": "publisher-hanoigrapevine-2026-12-22",
+    "poster_matches_event": true,
+    "delivery": "https_failed",
+    "disposition": "held_for_delivery_or_rehosting_permission"
+  },
+  {
+    "event_id": "70706e1b-d53d-48c7-9589-9db0029dc55f",
+    "city": "hanoi",
+    "title": "Nature in Motion",
+    "venue": "Lotte Mall West Lake Hanoi",
+    "source_slug": "hanoigrapevine",
+    "source_url": "https://hanoigrapevine.com/vi/2026/12/nature-in-motion",
+    "poster_url": "https://hanoigrapevine.com/wp-content/uploads/2026/12/nature-in-motion.jpg",
+    "publisher_permission_id": "publisher-hanoigrapevine-2026-12-22",
+    "poster_matches_event": true,
+    "delivery": "https_failed",
+    "disposition": "held_for_delivery_or_rehosting_permission"
+  },
+  {
+    "event_id": "ed7e2a48-9827-4ba5-b0e8-93d893bde701",
+    "city": "hanoi",
+    "title": "Dịch chuyển",
+    "venue": "Mơ Art Space",
+    "source_slug": "hanoigrapevine",
+    "source_url": "https://hanoigrapevine.com/vi/2026/12/dich-chuyen",
+    "poster_url": "https://hanoigrapevine.com/wp-content/uploads/2026/12/exhibition-in-transition.jpg",
+    "publisher_permission_id": "publisher-hanoigrapevine-2026-12-22",
+    "poster_matches_event": true,
+    "delivery": "https_failed",
+    "disposition": "held_for_delivery_or_rehosting_permission"
+  },
+  {
+    "event_id": "95963990-bc4c-4a83-87a1-aaa65dae7159",
+    "city": "hcmc",
+    "title": "from the corner of his eye",
+    "venue": "Gate Gate Gallery",
+    "source_slug": "hanoigrapevine",
+    "source_url": "https://hanoigrapevine.com/vi/2026/12/from-the-corner-of-his-eye",
+    "poster_url": "https://hanoigrapevine.com/wp-content/uploads/2026/12/from-the-corner-of-his-eye.jpg",
+    "publisher_permission_id": "publisher-hanoigrapevine-2026-12-22",
+    "poster_matches_event": true,
+    "delivery": "https_failed",
+    "disposition": "held_for_delivery_or_rehosting_permission"
+  }
+]
