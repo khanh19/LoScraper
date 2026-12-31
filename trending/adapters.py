@@ -12,6 +12,7 @@ from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup, Tag
 
+from trending import images
 from trending.calendar_queue import CalendarQueue
 from trending.danang_hours import daily_sessions
 from .dates import MONTHS, iso_occurrence, plain, schedule_occurrences, ticketbox_sessions, weekly
@@ -1813,6 +1814,9 @@ def collect_source(
 ) -> tuple[list[Candidate], list[dict[str, str]]]:
     """Recheck known URLs or collect candidates within a source's request budget."""
     adapter = CLASSES[slug](slug, config)
+    # Load only for a verified association. Refresh on the next collection
+    # so changes to the manifest never linger in a process-wide cache.
+    image_grants: list[dict[str, object]] | None = None
     metrics = metrics if metrics is not None else {}
     metrics.update(listing_pages=0,detail_pages=0,extracted_entries=0)
     links = list(extra_urls)
@@ -1912,8 +1916,9 @@ def collect_source(
                         c.reasons.append(reason)
                         if reason in {'unresolved_cross_source_session_times', 'unresolved_cross_source_end_time'}:
                             c.reasons.append(CONFIRMED_SCHEDULE_CONFLICT)
-                    from .images import authorize
-                    authorize(c,now)
+                    if image_grants is None and c.image_url and c.image_association_verified:
+                        image_grants = images.permissions(now)
+                    images.authorize(c, now, image_grants)
                     page_candidates.append(c)
                     metrics['extracted_entries']+=1
                 except Exception as exc:
