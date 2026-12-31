@@ -1,44 +1,28 @@
 <p align="center">
-  <img src="docs/assets/readme/header.svg" alt="Lô! LoScraper — discover places and experiences in Vietnam" width="1100" />
+  <img src="docs/assets/readme/header.svg" alt="Lô! · LoScraper" width="1100" />
 </p>
 
 <p align="center">
-  <img src="docs/assets/readme/python.svg" alt="Python" width="166" height="48" />
-  <img src="docs/assets/readme/postgresql.svg" alt="PostgreSQL" width="166" height="48" />
-  <img src="docs/assets/readme/githubactions.svg" alt="GitHub Actions" width="166" height="48" />
+  <img src="docs/assets/readme/python.svg" alt="Python" width="138" />
+  <img src="docs/assets/readme/postgresql.svg" alt="PostgreSQL" width="138" />
+  <img src="docs/assets/readme/githubactions.svg" alt="GitHub Actions" width="138" />
 </p>
 
 <p align="center">
-  <a href="docs/teammate-setup.md">Teammate setup</a> ·
-  <a href="docs/tool-status.md">Tool status</a> ·
-  <a href="docs/trending.md">Workflow</a> ·
-  <a href="https://www.lodiscover.com/">Product</a>
+  <a href="#try-website-collection">Pilot</a> ·
+  <a href="#source-coverage">Sources</a> ·
+  <a href="#validate-changes">Tests</a> ·
+  <a href="#release-guide">Release</a> ·
+  <a href="https://www.lodiscover.com/">Lô website</a>
 </p>
 
 # Lô! · Scraper
 
-Turn local source pages into places people can actually visit. LoScraper collects and verifies events and recently mentioned destinations for **What’s Trending** in Ho Chi Minh City, Hanoi, and Da Nang.
-
-**[Reliability update and operator health](docs/reliability.md)** — migration order, failure recovery, and fresh validation evidence.
-
-Save new collection receipts, screenshots and demo exports under the ignored `pilot-output/` directory.
-
-**[Watch the step-by-step app walkthrough](https://github.com/khanh19/LoScraper/blob/e3f05993de9d1bc89cfd0959a5f74a18d74e70f9/docs/demo.md)** — cities, filters, real API results, and venue navigation.
-
-
-**[Coverage and imagery follow-up](docs/coverage-followup.md)** — local setup, review dependencies, validation and remaining limits.
-
-## From source to screen
-
-**Collect → normalize → validate → upsert → serve through Encore → render in LoApp.**
-
-Candidates retain their original sources, location evidence, dates, and verification timestamps. Stable IDs preserve valid records across reruns. The feed applies a seven-day window, removes expired evidence, and keeps external popularity separate from Lô ratings.
-
-**Stack:** Python · Requests · Beautiful Soup · Playwright · psycopg/PostgreSQL · GitHub Actions. Pinned dependencies live in [requirements.txt](requirements.txt).
+LoScraper collects and verifies events and recently mentioned places for **What’s Trending** in **Ho Chi Minh City, Hanoi and Da Nang**.
 
 ## Try website collection
 
-From this repository, with Python and Chrome installed:
+With Python and Chrome installed, run this local pilot from the repository root. It checks up to **five detail pages per source** without provider credentials or database writes.
 
 ```sh
 python3 -m venv .venv
@@ -47,16 +31,27 @@ LO_BROWSER_CHANNEL=chrome .venv/bin/python -m trending \
   --browser --pilot --limit 5
 ```
 
-This inspects up to five detail pages **per source**. It requires no provider credentials and writes no database records. HTTP-only collection can omit `--browser`; browser-dependent sources will be skipped.
+For HTTP-only collection, omit `--browser`. Sources that require a browser will be skipped. Keep receipts, screenshots and demos in the ignored `pilot-output/` directory.
 
-For a focused run:
+<details>
+<summary><strong>Try two sources in Hanoi</strong></summary>
 
 ```sh
 LO_BROWSER_CHANNEL=chrome .venv/bin/python -m trending \
   --browser --pilot --city hanoi --sources hanoigrapevine,vnexpress --limit 5
 ```
 
-Follow the **[teammate guide](docs/teammate-setup.md)** to create an isolated database, import verified records, and open the UI. Import and provider collection require explicit flags; they are not part of this quick check.
+</details>
+
+Use the [teammate guide](docs/teammate-setup.md) to set up an isolated database, import verified records and open the app. Imports and provider collection require explicit flags.
+
+## From source to screen
+
+**Collect → Normalize → Validate → Upsert → Serve through Encore → Display in LoApp**
+
+Candidates retain their original sources, location evidence, dates, and verification timestamps. Stable IDs preserve valid records across reruns. The feed applies a seven-day window, removes expired evidence, and keeps external popularity separate from Lô ratings.
+
+Built with Python, Requests, Beautiful Soup, Playwright, psycopg, PostgreSQL and GitHub Actions. See [pinned dependencies](requirements.txt).
 
 ## Source coverage
 
@@ -69,7 +64,7 @@ Follow the **[teammate guide](docs/teammate-setup.md)** to create an isolated da
 | VnExpress | Food destinations with recent dated evidence. |
 | TicketGo | Performances and workshops with resolvable schedules. |
 
-Optional supplemental discovery follows links from **Life of Da Nang, Saigoneer, and Visit HCMC**. Image reuse is permission-gated; cards currently use neutral placeholders.
+Optional sources include **Life of Da Nang, Saigoneer and Visit HCMC**. Image reuse requires [permission](docs/image-permissions.md). Cards without approved photos use neutral placeholders.
 
 ## Current status
 
@@ -81,9 +76,9 @@ Optional supplemental discovery follows links from **Life of Da Nang, Saigoneer,
 | Apify | Researched alternative; no Actor integration or automatic fallback. |
 | Daily GitHub collection | Workflow implemented; scheduling disabled pending rollout. |
 
-No additional spending is authorized. Optional providers fail closed when free capacity cannot be verified. From **1 December 2026**, the configured cadence is **Tuesday/Friday full updates at 06:00 Vietnam time**, plus existing-website checks on other days ([setup](docs/collection-schedule.md)), guarded by `TRENDING_SCHEDULE_ENABLED`; leave it unset/false during onboarding. Manual workflow validation requires the new workflow on the default branch.
+**No additional spending is authorized.** Optional providers stop when free capacity cannot be verified. An API key alone does not authorize spending. See the [dated status matrix](docs/tool-status.md) and [provider fallbacks](docs/provider-fallbacks.md). Website collection works independently of paid APIs.
 
-The **[dated status matrix](docs/tool-status.md)** records live results, failed samples, and remaining blockers. A valid API key alone is not permission to incur usage.
+The [collection schedule](docs/collection-schedule.md) specifies full runs on **Tuesdays and Fridays at 06:00 Vietnam time** from 1 December 2026, with existing website checks on other days. Leave `TRENDING_SCHEDULE_ENABLED` unset or false during onboarding. Manual workflow validation requires the workflow on the default branch.
 
 ## Validate changes
 
@@ -91,48 +86,37 @@ The **[dated status matrix](docs/tool-status.md)** records live results, failed 
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-Every pull request and main push runs the offline suite and an independent PostgreSQL 16 writer check.
-The writer check uses session-local tables for image withdrawals, transaction rollback and run receipts.
-It requires no repository secrets. Run it locally with a disposable loopback database named
-`lo_trending_test` and `LO_TEST_POSTGRES_PORT=5432 python -m unittest -v scripts.check_postgres_writer.WriterChecks`.
+Every PR and push to `main` runs the offline suite and a PostgreSQL 16 writer check. The writer check uses session-local tables for withdrawals, rollback and run receipts. It requires no repository secrets.
 
-Before release, also run `python scripts/ci_tests.py --postgres` with the private backend checkout
-and disposable test database. This checks the actual migrations and feed SQL that public CI cannot access. See the [full test setup](docs/teammate-setup.md#8-run-checks-and-interpret-the-results) for persistence tests, browser suites, and prerequisites. Never run destructive tests against your preview or shared database.
-
-## Documentation
-
-| Start here | Purpose |
-|---|---|
-| [Teammate setup](docs/teammate-setup.md) | All three repos, dependencies, local database, app startup, and troubleshooting. |
-| [Tools and status](docs/tool-status.md) | Implemented capabilities, test evidence, and next steps. |
-| [Workflow PowerPoint and PDF](https://github.com/khanh19/LoScraper/blob/e3f05993de9d1bc89cfd0959a5f74a18d74e70f9/docs/presentations/README.md) | One-slide presentation and matching one-page PDF of the hand-drawn workflow. |
-| [Pipeline and workflow diagram](docs/trending.md) | Collection, validation, quotas, refresh, and rollout. |
-| [Environment example](.env.example) | Configuration names; real values belong in ignored files or Actions secrets. |
+**Use a disposable loopback database for destructive tests.** Keep preview and shared databases separate.
 
 <details>
-<summary><strong>Legacy nightlife importer</strong></summary>
+<summary><strong>Run the writer checks and private backend tests</strong></summary>
 
-`run.sh`, `lo_scrape_club_trending_events.py`, and `.github/workflows/scrape-events.yml` belong to the older external-events pipeline. Its `--write-db` calls `replace_external_events`, replacing prior rows for that source. It does not populate the new discovery feed.
+For the writer check, use a disposable database named `lo_trending_test` and run `LO_TEST_POSTGRES_PORT=5432 python -m unittest -v scripts.check_postgres_writer.WriterChecks`.
 
-The legacy workflow was last observed as `disabled_inactivity`. Use the isolated teammate guide for the new feed rather than running the replacement importer or a broad shared-database migration.
+Before release, run `python scripts/ci_tests.py --postgres` with the private backend checkout and disposable test database. This checks the actual migrations and feed SQL that public CI cannot access. See the [full test setup](docs/teammate-setup.md#8-run-checks-and-interpret-the-results) for persistence tests, browser suites and prerequisites.
 
 </details>
 
-## The Lô repositories
+## Documentation
 
-| Repository | Responsibility |
+| Guide | What it covers |
 |---|---|
-| [LoApp](https://github.com/khanh19/LoApp) | Expo discovery UI, search, and venue navigation. |
-| [LoAppBackend](https://github.com/khanh19/LoAppBackend) | Encore APIs and PostgreSQL access. |
-| **LoScraper** · you are here | Source collection, validation, and ingestion. |
+| [Teammate setup](docs/teammate-setup.md) · [Environment example](.env.example) | Dependencies, local database, startup and troubleshooting. Keep secrets in ignored files or Actions secrets. |
+| [Pipeline diagram](docs/trending.md) · [Workflow PowerPoint and PDF](https://github.com/khanh19/LoScraper/blob/e3f05993de9d1bc89cfd0959a5f74a18d74e70f9/docs/presentations/README.md) | Collection, validation, quotas, refresh and rollout. |
+| [Operator health](docs/reliability.md) · [Tool status](docs/tool-status.md) | Migration order, recovery, test evidence and blockers. |
+| [Discovery journey](docs/discovery-journey.md) · [App walkthrough](https://github.com/khanh19/LoScraper/blob/e3f05993de9d1bc89cfd0959a5f74a18d74e70f9/docs/demo.md) | City filters, API results, venue navigation and screenshots. |
+| [Coverage and imagery](docs/coverage-followup.md) · [Multimodal discovery](docs/multimodal-discovery.md) | Setup, dependencies, validation and limitations. |
 
-See [Discovery journey validation](docs/discovery-journey.md) for the new app flow, collector fix, setup, screenshots, video, and remaining blockers.
+## Release guide
 
-[Multimodal discovery setup and validation](docs/multimodal-discovery.md)
-
-For exhausted API credit or provider outages, see [fallback behavior](docs/provider-fallbacks.md). Website collection remains independent of paid APIs.
+Verify the target before writing. Production uses a dedicated writer. Keep the Friday inbox and push settings independent of collection.
 
 ### Staging write protection
+
+<details>
+<summary><strong>Check the staging target and rehearse the refresh</strong></summary>
 
 Before the first manual write, use the read-only `check-staging` action.
 Compare the reported connection fingerprint with the approved collector login
@@ -156,7 +140,12 @@ collection. The writer checks the fingerprint again on reconnect. Leave the
 scheduled workflow disabled during the transition. If the target changes, stop
 writes and repeat the read-only comparison before replacing the pin.
 
+</details>
+
 ### Prepare public launch content
+
+<details>
+<summary><strong>Build and review the release package</strong></summary>
 
 Run `node scripts/public-release.cjs reviewed.json > candidate.json` outside the
 tracked tree or redirect to a protected temporary directory. Review the output and
@@ -172,7 +161,12 @@ The pinned three Plans and twelve photos are candidates for review. Renew the
 evidence and hashes together when stale. An empty pair of arrays is useful for
 a Plans rehearsal only. It cannot qualify a release.
 
+</details>
+
 ### Production discovery writer
+
+<details>
+<summary><strong>Verify permissions, rehearse locally and run a city canary</strong></summary>
 
 `trending-production.yml` uses the production GitHub environment, its dedicated
 `TRENDING_PRODUCTION_DATABASE_URL` and `TRENDING_PRODUCTION_DATABASE_ROOT_CA`
@@ -226,3 +220,22 @@ canary must also be verified by the backend reader. In production, run manual mo
 `full` for one city at a time only after the protected production environment gate
 is approved. The `full` mode may accept multiple legitimate events, so treat the
 job receipts as the complete batch to review.
+
+</details>
+
+<details>
+<summary><strong>Legacy nightlife importer</strong></summary>
+
+`run.sh`, `lo_scrape_club_trending_events.py`, and `.github/workflows/scrape-events.yml` belong to the older external-events pipeline. Its `--write-db` calls `replace_external_events`, replacing prior rows for that source. It does not populate the new discovery feed.
+
+The legacy workflow was last observed as `disabled_inactivity`. Use the isolated teammate guide for the new feed rather than running the replacement importer or a broad shared-database migration.
+
+</details>
+
+## The Lô repositories
+
+| Repository | Responsibility |
+|---|---|
+| [LoApp](https://github.com/khanh19/LoApp) | Expo app, Discover, search and navigation. |
+| [LoAppBackend](https://github.com/khanh19/LoAppBackend) | Encore APIs, identity, venues, Plans and PostgreSQL access. |
+| **LoScraper** · you are here | Website collection, evidence validation and ingestion. |
